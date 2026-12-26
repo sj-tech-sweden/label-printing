@@ -1,0 +1,62 @@
+[
+  {
+    "model": "QL_560",
+    "media": 259,
+    "width": 696,
+    "height": 40,
+    "rotate": 0,
+    "length": 3956,
+    "head": "1b401b69531b697a8e0a3e002800000000001b694d401b6941011b694b081b6964230067005a0000",
+    "sha256": "6f7f5fb6b1fc70b4b98cab51d2a6cd4b8addf56b9144ce8ed79adba23049a1b9"
+  },
+  {
+    "model": "QL_560",
+    "media": 258,
+    "width": 40,
+    "height": 306,
+    "rotate": 90,
+    "length": 3956,
+    "head": "1b401b69531b697a8e0a1d002800000000001b694d401b6941011b694b081b6964230067005a03ff",
+    "sha256": "2fa5acfa3687473fe251bfd7ac9b490491e0f93681942d6794207b30a6ff2b7a"
+  },
+  {
+    "model": "QL_560",
+    "media": 272,
+    "width": 413,
+    "height": 991,
+    "rotate": 0,
+    "length": 92399,
+    "head": "1b401b69531b697a8e0b265adf03000000001b694d401b6941011b694b081b6964000067005a0000",
+    "sha256": "08a04fc2aad5eb350e82aa8e6858a13727bbc017a5cb07374231b4f9184ef394"
+  },
+  {
+    "model": "QL_560",
+    "media": 274,
+    "width": 271,
+    "height": 696,
+    "rotate": 90,
+    "length": 25439,
+    "head": "1b401b69531b697a8e0b3e1d0f01000000001b694d401b6941011b694b081b6964000067005affff",
+    "sha256": "180ecc5faf322faeb7807d17bdf50d61f9a5613892dcd66d22725212dc4b1491"
+  },
+  {
+    "model": "QL_700",
+    "media": 275,
+    "width": 696,
+    "height": 1109,
+    "rotate": 0,
+    "length": 103373,
+    "head": "1b401b69531b697a8e0b3e645504000000001b694d401b6941011b694b081b6964000067005a0000",
+    "sha256": "b5fee738924c003993fb84863b95ec3a1fb23f7d40cc4ee1a0094b002778e538"
+  },
+  {
+    "model": "QL_570",
+    "media": 269,
+    "width": 165,
+    "height": 500,
+    "rotate": 0,
+    "length": 52874,
+    "head": "1b401b69531b697a8e0b11363602000000001b694d401b6941011b694b081b6964000067005a0000",
+    "sha256": "634931c562f41bd4814268ad7f5ccf111521f2dbfc29274aad5c62e88e9906b3"
+  }
+]
