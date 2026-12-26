@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Label printing</title>
+    <style>
+      body { max-width: 46rem; margin: 2rem auto; padding: 0 1rem; font: 1rem/1.5 system-ui, sans-serif; }
+      button, select { font: inherit; padding: 0.4rem 0.8rem; margin: 0 0.4rem 0.4rem 0; }
+      pre { padding: 1rem; background: #f1f5f9; white-space: pre-wrap; }
+      iframe { width: 100%; height: 20rem; border: 1px solid #cbd5e1; }
+    </style>
+  </head>
+  <body>
+    <h1>Label printing</h1>
+    <p>Try a Brother label printer in Chrome or Edge, or print on any other printer.</p>
+    <p>
+      <label>Size <select id="size"></select></label>
+      <label><input id="cut" type="checkbox" checked /> Cut after each label</label>
+    </p>
+    <button id="connect">Connect the printer</button>
+    <button id="status">Read the printer</button>
+    <button id="calibrate">Print a test frame</button>
+    <button id="print">Print two labels</button>
+    <button id="paper">Print on another printer</button>
+    <pre id="log" role="status"></pre>
+    <iframe id="preview" title="Preview"></iframe>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

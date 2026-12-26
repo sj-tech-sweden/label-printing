@@ -1,0 +1,39 @@
+{
+  "name": "@sj-tech-sweden/label-printing",
+  "version": "0.0.0",
+  "description": "Label printing for Stockwire Rental and Stagewire: Brother label printers over USB, and any other printer",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sj-tech-sweden/label-printing.git"
+  },
+  "files": [
+    "src"
+  ],
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "sideEffects": false,
+  "scripts": {
+    "check": "npm test && npm run demo:build",
+    "check:browser": "playwright test",
+    "test": "vitest run tests",
+    "demo": "vite demo",
+    "demo:build": "vite build demo --logLevel warn"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@thermal-label/brother-ql-core": "0.6.3",
+    "@thermal-label/brother-ql-web": "0.6.3",
+    "jsbarcode": "^3.12.3",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}
