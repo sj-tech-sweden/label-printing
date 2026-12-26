@@ -1,7 +1,8 @@
 // Prints labels.
-import { continuousMedia, describeMedia, layOut, mediaForSize } from './media.js'
+import { isInMm, labelPages } from './layout.js'
+import { continuousMedia, describeMedia, layOut, mediaForSize, trueSize } from './media.js'
 import { openPrinter, sendCanvases } from './printer.js'
-import { drawLabel, escapeHtml, labelHtml, loadImage } from './render.js'
+import { drawLabel, drawPage, escapeHtml, labelHtml, loadImage, pageSvg } from './render.js'
 import { LabelPrintError } from './errors.js'
 
 /**
@@ -9,18 +10,45 @@ import { LabelPrintError } from './errors.js'
  * printer says it has, else the one that fits the size of the design. Nothing is printed when one of the
  * labels can't be drawn.
  * @param {object} job
- * @param {import('./design.js').LabelDesign} job.design
+ * @param {import('./design.js').LabelDesign | import('./design.js').MmDesign} job.design
  * @param {any[]} job.items
  * @param {import('./render.js').Content} job.content
  * @param {boolean} [job.cut] Cut after each label
  */
 export async function printDesign({ design, items, content, cut = true }) {
+  if (isInMm(design)) return printPages(design, pagesOf(design, items, content), cut)
   return printDrawn(design, items, cut, (ctx, item, area) => drawLabel(ctx, design, item, content, area))
 }
 
 /** Prints a frame with the name of each side, to see how labels come out of a printer. */
 export async function printCalibration({ widthMm, heightMm, cut = true }) {
   return printDrawn({ widthMm, heightMm }, [null], cut, (ctx, _item, area) => drawCalibration(ctx, area))
+}
+
+const pagesOf = (design, items, content) => items.flatMap((item) => labelPages(design, item, content))
+
+// Labels from a design in mm keep their true size, and may be of different lengths.
+async function printPages({ widthMm, heightMm, grow }, pages, cut) {
+  const { engine, media: loaded } = await openPrinter()
+  const across = grow === 'width' ? heightMm : widthMm
+  if (grow && loaded && (loaded.type !== 'continuous' || loaded.widthMm < Math.floor(across))) {
+    throw new LabelPrintError('wrong-media', `The printer has ${loaded.name}, not a continuous roll of ${across} mm`, {
+      widthMm: across,
+      loaded: describeMedia(loaded),
+    })
+  }
+  const media = loaded ?? (grow ? continuousMedia(Math.round(across), engine) : mediaForSize(widthMm, heightMm, engine))
+  if (!media) throw new LabelPrintError('unknown-media', `No roll is known for ${widthMm} × ${heightMm} mm`, { widthMm, heightMm })
+  const canvases = []
+  let rotate = 0
+  for (const page of pages) {
+    const laid = layOut(media, engine, page.widthMm, page.heightMm, grow)
+    const { canvas, ctx } = whiteCanvas(laid.width, laid.height)
+    await drawPage(ctx, page, trueSize(media, engine, laid, page.widthMm, page.heightMm))
+    canvases.push(canvas)
+    rotate = laid.rotate
+  }
+  return sendCanvases(canvases, media, { cut, rotate })
 }
 
 async function printDrawn({ widthMm, heightMm }, items, cut, draw) {
@@ -105,7 +133,7 @@ const IMAGE_WAIT_MS = 3000
  * Prints a design on any printer, through the print window of the browser. Must follow a click, or the
  * browser blocks the window.
  * @param {object} job
- * @param {import('./design.js').LabelDesign} job.design
+ * @param {import('./design.js').LabelDesign | import('./design.js').MmDesign} job.design
  * @param {any[]} job.items
  * @param {import('./render.js').Content} job.content
  * @param {object} [job.sheet] A preset with `mode: 'grid'`, for many labels on a page
@@ -131,28 +159,50 @@ export async function printOnPaper({ design, items, content, sheet, title = '' }
 /** The page that `printOnPaper` prints. */
 export function pageHtml({ design, items, content, sheet, title = '' }) {
   const grid = sheet?.mode === 'grid' ? sheet : null
+  const labels = isInMm(design)
+    ? pagesOf(design, items, content).map((page) => ({ page, html: pageInHtml(page, grid) }))
+    : items.map((item) => ({ page: design, html: labelHtml(design, item, content, grid?.labelW, grid?.labelH) }))
   const perPage = grid ? grid.cols * grid.rows : 1
-  const pages = []
-  for (let start = 0; start < items.length; start += perPage) {
-    const labels = items
-      .slice(start, start + perPage)
-      .map((item) => labelHtml(design, item, content, grid?.labelW, grid?.labelH))
-    pages.push(`<section>${labels.join('')}</section>`)
+  // Labels that grow have different sizes, so each size has a page of its own.
+  const sizes = []
+  const sections = []
+  for (let start = 0; start < labels.length; start += perPage) {
+    const { page } = labels[start]
+    const size = grid ? `${grid.pageW}mm ${grid.pageH}mm` : `${page.widthMm}mm ${page.heightMm}mm`
+    if (!sizes.includes(size)) sizes.push(size)
+    const inside = labels.slice(start, start + perPage).map((label) => label.html)
+    const at = sizes.indexOf(size)
+    sections.push(`<section${at ? ` class="s${at}"` : ''}>${inside.join('')}</section>`)
   }
-  const [width, height] = grid ? [grid.pageW, grid.pageH] : [design.widthMm, design.heightMm]
+  if (!sizes.length) sizes.push(`${design.widthMm}mm ${design.heightMm}mm`)
+  const sizeCss = sizes.map((size, at) => {
+    const [width, height] = size.split(' ')
+    return at
+      ? `@page s${at}{size:${size};margin:0}\n.s${at}{page:s${at};width:${width};height:${height}}`
+      : `@page{size:${size};margin:0}\nsection{width:${width};height:${height};overflow:hidden;break-after:page}`
+  })
   const gridCss = grid
     ? `section{display:grid;align-content:start;box-sizing:border-box;padding:${grid.marginY}mm 0 0 ${grid.marginX}mm;grid-template-columns:repeat(${grid.cols},${grid.labelW}mm);grid-auto-rows:${grid.labelH}mm;gap:${grid.gapY}mm ${grid.gapX}mm}`
     : ''
   return `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>
-@page{size:${width}mm ${height}mm;margin:0}
 body{margin:0;background:#fff;color:#000;font-family:Arial,sans-serif;print-color-adjust:exact;-webkit-print-color-adjust:exact}
-section{width:${width}mm;height:${height}mm;overflow:hidden;break-after:page}
+${sizeCss.join('\n')}
 section:last-child{break-after:auto}
 ${gridCss}
 .label{position:relative;overflow:hidden}
 .label>*{position:absolute;overflow:hidden}
 .label svg{display:block}
-.qr{display:flex;align-items:center;justify-content:center}
+.qr,.whole{display:flex;align-items:center;justify-content:center}
 @media screen{section{outline:1px dashed #cbd5e1;margin:6mm auto}}
-</style></head><body>${pages.join('')}</body></html>`
+</style></head><body>${sections.join('')}</body></html>`
+}
+
+// On a sheet a label keeps its size, unless it is too large for its place.
+function pageInHtml(page, grid) {
+  const scale = grid ? Math.min(1, grid.labelW / page.widthMm, grid.labelH / page.heightMm) : 1
+  const image = pageSvg(page, { width: `${page.widthMm * scale}mm`, height: `${page.heightMm * scale}mm` })
+  // `document.images` has no images from an SVG, and printing waits for those.
+  const logos = page.parts.filter((part) => part.src).map((part) => `<img src="${escapeHtml(part.src)}" alt="" style="display:none">`)
+  const [width, height] = grid ? [grid.labelW, grid.labelH] : [page.widthMm, page.heightMm]
+  return `<div class="whole" style="width:${width}mm;height:${height}mm">${image}${logos.join('')}</div>`
 }

@@ -1,14 +1,18 @@
 // Draws a design: on a canvas for a label printer, and as HTML for any other printer.
 import { barcodeSvg, drawBarcode, drawQr, qrSvg } from './codes.js'
+import { FONT } from './text.js'
 
 /**
  * @typedef {object} Content What the app shows on a label
  * @property {(element: import('./design.js').LabelElement, item: any) => unknown} value
- *   The text of a `field`, or what is in a `barcode` or `qrcode`
+ *   The text of a `field`, or what is in a `barcode` or `qrcode`. In a design in mm it is asked for each field in a
+ *   text, as `element.source`. In a repeated part, `item` is what it is repeated for, and a third argument is the item
+ *   of the label.
  * @property {(element: import('./design.js').LabelElement, item: any) => string} [logo] The address of a `logo`
+ * @property {(element: import('./design.js').MmElement, item: any) => any[]} [items] What a `repeat` is repeated for
  */
 
-/** Draws the label of one item in `area` of a canvas. */
+/** Draws the label of one item in `area` of a canvas, for a design with a canvas. */
 export async function drawLabel(ctx, design, item, content, area) {
   const scaleX = area.width / design.canvas.width
   const scaleY = area.height / design.canvas.height
@@ -56,7 +60,7 @@ export function loadImage(src) {
 export const escapeHtml = (value) =>
   String(value ?? '').replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`)
 
-/** The label of one item as HTML, `widthMm` × `heightMm` large. */
+/** The label of one item as HTML, `widthMm` × `heightMm` large, for a design with a canvas. */
 export function labelHtml(design, item, content, widthMm = design.widthMm, heightMm = design.heightMm) {
   const scaleX = widthMm / design.canvas.width
   const scaleY = heightMm / design.canvas.height
@@ -74,4 +78,76 @@ export function labelHtml(design, item, content, widthMm = design.widthMm, heigh
     return `<div style="${box}font-size:${element.fontSize * scaleX}mm">${escapeHtml(textOf(element, item, content))}</div>`
   })
   return `<div class="label" style="width:${widthMm}mm;height:${heightMm}mm">${parts.join('')}</div>`
+}
+
+// A quarter turn or none, as a matrix: from the corner of the content to the box that it is turned in.
+function turn({ rotate, x, y, w, h }) {
+  return {
+    0: { matrix: [1, 0, 0, 1, x, y], width: w, height: h },
+    90: { matrix: [0, 1, -1, 0, x + w, y], width: h, height: w },
+    180: { matrix: [-1, 0, 0, -1, x + w, y + h], width: w, height: h },
+    270: { matrix: [0, -1, 1, 0, x, y + h], width: h, height: w },
+  }[((rotate % 360) + 360) % 360] ?? turn({ rotate: 0, x, y, w, h })
+}
+
+/** Draws a page of `labelPages` in `area` of a canvas, which has the same shape. */
+export async function drawPage(ctx, page, area) {
+  const scale = area.width / page.widthMm
+  for (const part of page.parts) {
+    const left = Math.round(area.x + part.x * scale)
+    const top = Math.round(area.y + part.y * scale)
+    const box = { rotate: part.rotate, x: left, y: top, w: Math.max(1, Math.round(part.w * scale)), h: Math.max(1, Math.round(part.h * scale)) }
+    const { matrix, width, height } = turn(box)
+    ctx.save()
+    ctx.transform(...matrix)
+    ctx.fillStyle = '#000'
+    if (part.kind === 'line') ctx.fillRect(0, 0, width, height)
+    else if (part.kind === 'barcode') drawBarcode(ctx, part.value, 0, 0, width, height)
+    else if (part.kind === 'qrcode') drawQr(ctx, part.value, 0, 0, width, height)
+    else if (part.kind === 'logo') await drawLogo(ctx, part.src, 0, 0, width, height)
+    else {
+      const { lines, size, x } = part.fitted
+      ctx.font = `${part.bold ? 'bold ' : ''}${size * scale}px ${FONT}`
+      ctx.textAlign = part.align
+      ctx.textBaseline = 'alphabetic'
+      for (const line of lines) ctx.fillText(line.text, x * scale, line.y * scale)
+    }
+    ctx.restore()
+  }
+}
+
+const ANCHOR = { left: 'start', center: 'middle', right: 'end' }
+
+function partSvg(part) {
+  const { matrix, width, height } = turn(part)
+  let inside = ''
+  if (part.kind === 'line') inside = `<rect width="${width}" height="${height}"/>`
+  else if (part.kind === 'barcode') inside = barcodeSvg(part.value, width, height)
+  else if (part.kind === 'qrcode') {
+    const side = Math.min(width, height)
+    inside = `<g transform="translate(${(width - side) / 2} ${(height - side) / 2})">${qrSvg(part.value, side)}</g>`
+  } else if (part.kind === 'logo') inside = `<image href="${escapeHtml(part.src)}" width="${width}" height="${height}"/>`
+  else {
+    const { lines, size, x } = part.fitted
+    inside = `<g font-size="${size}"${part.bold ? ' font-weight="bold"' : ''} text-anchor="${ANCHOR[part.align]}">${lines
+      .map((line) => `<text x="${x}" y="${line.y}">${escapeHtml(line.text)}</text>`)
+      .join('')}</g>`
+  }
+  return `<g transform="matrix(${matrix.join(' ')})">${inside}</g>`
+}
+
+/**
+ * A page of `labelPages` as an SVG image, for an editor or a preview. `width` and `height` are any CSS length. A barcode
+ * that can't be written throws a `LabelPrintError`, or is left out with `skipBad`.
+ */
+export function pageSvg(page, { width = `${page.widthMm}mm`, height = `${page.heightMm}mm`, skipBad = false } = {}) {
+  const parts = page.parts.map((part) => {
+    try {
+      return partSvg(part)
+    } catch (error) {
+      if (skipBad) return ''
+      throw error
+    }
+  })
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${page.widthMm} ${page.heightMm}" font-family="${escapeHtml(FONT)}" text-rendering="geometricPrecision" fill="#000">${parts.join('')}</svg>`
 }

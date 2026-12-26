@@ -1,4 +1,8 @@
-// A label design: elements on a canvas. The app saves it, and says what each element shows.
+// A label design. The app saves it, and says what each element shows. There are two kinds: the one in mm that
+// `createDesign` makes, and the older one with elements on a canvas.
+import { isInMm } from './layout.js'
+import { DEVICES, MEDIA } from '@thermal-label/brother-ql-core'
+import { continuousMedia, layOut, mediaForSize } from './media.js'
 
 /**
  * @typedef {object} LabelElement
@@ -17,6 +21,35 @@
  * @property {{ width: number, height: number }} canvas
  * @property {number} widthMm The size of the label
  * @property {number} heightMm
+ *
+ * @typedef {object} MmElement An element of a design in mm
+ * @property {string} id
+ * @property {'text'|'barcode'|'qrcode'|'logo'|'line'|'repeat'} kind
+ * @property {number} x
+ * @property {number} y
+ * @property {number} w
+ * @property {number} h
+ * @property {0|90|180|270} rotate How far its content is turned in the box, clockwise
+ * @property {string} [text] What a text or a code shows. `{key}` is a field.
+ * @property {number} [size] The size of a text
+ * @property {boolean} [bold]
+ * @property {'left'|'center'|'right'} [align]
+ * @property {'top'|'middle'|'bottom'} [valign]
+ * @property {boolean} [fit] Shrink a long text
+ * @property {number} [lines] The most lines a text may have
+ * @property {string} [source] Which logo, or what a repeating part is repeated for. The app decides what it means.
+ * @property {'right'|'down'} [direction] Where the next repeated part goes
+ * @property {boolean} [line] Lines around the repeated parts
+ * @property {boolean} [onlyUsed] For the app: leave out the items that are not in use
+ * @property {MmElement[]} [elements] What is in a repeated part, measured from its corner
+ *
+ * @typedef {object} MmDesign
+ * @property {2} version
+ * @property {number} widthMm
+ * @property {number} heightMm
+ * @property {''|'width'|'height'} grow The side that is as long as it needs to be, on a continuous roll. Its size
+ *   above is the shortest it gets.
+ * @property {MmElement[]} elements
  */
 
 /** Sizes to choose from. `grid` is a sheet with many labels. */
@@ -75,4 +108,93 @@ export function normalizeElement(partial = {}) {
     h: Number(partial.h || 30),
     fontSize: Number(partial.fontSize || 12),
   }
+}
+
+const newId = () => `el-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`
+
+const TEXT = { text: '', size: 4, bold: false, align: 'left', valign: 'middle', fit: true, lines: 1 }
+const NEW = {
+  text: { w: 30, h: 6, ...TEXT },
+  barcode: { w: 40, h: 10, text: '' },
+  qrcode: { w: 15, h: 15, text: '' },
+  logo: { w: 15, h: 8, source: '' },
+  line: { w: 30, h: 0.3 },
+  repeat: { w: 20, h: 20, source: '', direction: 'right', line: true, onlyUsed: false, elements: [] },
+}
+
+/** An element for a design in mm, with everything that is missing in `partial` filled in. */
+export function createElement(partial) {
+  const kind = Object.hasOwn(NEW, partial.kind ?? '') ? partial.kind : 'text'
+  const element = { id: partial.id || newId(), kind, x: 0, y: 0, rotate: 0, ...NEW[kind] }
+  for (const [key, standard] of Object.entries(element)) {
+    const value = partial[key]
+    if (key === 'elements') element.elements = (value ?? []).filter((child) => child.kind !== 'repeat').map(createElement)
+    else if (typeof standard === 'number') element[key] = Number.isFinite(Number(value ?? NaN)) ? Number(value) : standard
+    else if (typeof value === typeof standard) element[key] = value
+  }
+  element.kind = kind
+  return element
+}
+
+/** A design in mm, with everything that is missing in `partial` filled in. */
+export function createDesign(partial = {}) {
+  return {
+    version: 2,
+    widthMm: Number(partial.widthMm) || 62,
+    heightMm: Number(partial.heightMm) || 29,
+    grow: ['width', 'height'].includes(partial.grow) ? partial.grow : '',
+    elements: (partial.elements ?? []).map(createElement),
+  }
+}
+
+const round = (value) => Math.round(value * 100) / 100
+
+/**
+ * An older design, as one in mm that looks the same on a label printer: the older ones are squeezed into the part of
+ * the label that the printer reaches. A design that is in mm already is only filled in.
+ */
+export function convertDesign(design) {
+  if (isInMm(design)) return createDesign(design)
+  const { canvas, widthMm, heightMm } = design
+  const margin = unprintableMm({ widthMm, heightMm })
+  const scaleX = (widthMm - 2 * margin.x) / canvas.width
+  const scaleY = (heightMm - 2 * margin.y) / canvas.height
+  return createDesign({
+    widthMm: round(widthMm),
+    heightMm: round(heightMm),
+    elements: design.elements.map((element) => ({
+      id: element.id,
+      kind: element.kind === 'field' ? 'text' : element.kind,
+      x: round(margin.x + element.x * scaleX),
+      y: round(margin.y + element.y * scaleY),
+      w: round(element.w * scaleX),
+      h: round(element.h * scaleY),
+      source: element.source,
+      text: element.kind === 'text' ? element.text : element.source ? `{${element.source}}` : '',
+      size: round(element.fontSize * scaleX),
+      valign: 'top',
+      // The older ones don't look at the height, so neither may this
+      ...(['field', 'text'].includes(element.kind) && { h: round(Math.max(element.h * scaleY, element.fontSize * scaleX)) }),
+    })),
+  })
+}
+
+/** The rolls of the Brother QL printers: `{ widthMm, heightMm, name }`, where `heightMm` is 0 on a continuous one. */
+export function labelRolls() {
+  return Object.values(MEDIA)
+    .filter((media) => String(media.tapeSystem).startsWith('dk') && !media.palette)
+    .map((media) => ({ widthMm: media.widthMm, heightMm: media.heightMm ?? 0, name: media.name }))
+    .sort((a, b) => Boolean(a.heightMm) - Boolean(b.heightMm) || a.widthMm - b.widthMm || a.heightMm - b.heightMm)
+}
+
+/** How much a Brother QL printer leaves white at the sides (`x`) and at the top and bottom (`y`) of a design in mm. */
+export function unprintableMm({ widthMm, heightMm, grow }) {
+  const engine = DEVICES.QL_800.engines[0]
+  const media = grow ? continuousMedia(grow === 'width' ? heightMm : widthMm, engine) : mediaForSize(widthMm, heightMm, engine)
+  if (!media) return { x: 0, y: 0 }
+  const { rotate, width, height } = layOut(media, engine, widthMm, heightMm, grow)
+  const lost = (mm, dots) => Math.max(0, round((mm - (dots / engine.dpi) * 25.4) / 2))
+  const across = { x: lost(widthMm, width), y: lost(heightMm, height) }
+  if (media.type === 'die-cut') return across
+  return rotate ? { x: 0, y: across.y } : { x: across.x, y: 0 }
 }

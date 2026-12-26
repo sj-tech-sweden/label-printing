@@ -29,6 +29,11 @@ function qrcode(value) {
   return { size, squares }
 }
 
+/** How many of its thinnest bars a barcode is wide, with its quiet zones. */
+export const barcodeModules = (value) => barcode(clean(value)).size
+/** How many squares a QR code has on each side. */
+export const qrModules = (value) => qrcode(clean(value)).size
+
 const svg = (width, height, box, path) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${box}" preserveAspectRatio="none" shape-rendering="crispEdges"><path fill="#000" d="${path}"/></svg>`
 
