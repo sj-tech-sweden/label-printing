@@ -30,33 +30,73 @@ WebUSB needs https or localhost, and a `Permissions-Policy` header that doesn't 
 
 ## Print a design
 
-A design has elements on a canvas, and a size in mm. The app decides what each element shows.
+A design is measured in mm and holds elements. The app saves it as it is, and decides what each field shows.
 
 ```js
-import { printDesign, printOnPaper } from '@sj-tech-sweden/label-printing'
+import { createDesign, printDesign, printOnPaper } from '@sj-tech-sweden/label-printing'
 
+const design = createDesign({
+  widthMm: 62,
+  heightMm: 29,
+  elements: [
+    { kind: 'text', text: '{name}', x: 3, y: 4, w: 36, h: 6, size: 4, bold: true },
+    { kind: 'text', text: '{tag} · {place}', x: 3, y: 10, w: 36, h: 4, size: 3 },
+    { kind: 'qrcode', text: '{url}', x: 41, y: 5, w: 18, h: 18 },
+  ],
+})
 const job = {
-  design: { elements, canvas: { width: 620, height: 290 }, widthMm: 62, heightMm: 29 },
+  design,
   items: devices, // one label for each
   content: {
-    value: (element, device) => device[element.source],
+    value: (element, device) => device[element.source], // the value of a field
     logo: (element) => logoUrl(element.source),
+    items: (element, device) => device[element.source], // what a part is repeated for
   },
 }
 await printDesign({ ...job, cut: true }) // on the connected Brother printer
 await printOnPaper({ ...job, title: 'Labels' }) // on any printer. `sheet` puts many on a page
 ```
 
-An element is `{ id, kind, source, text, x, y, w, h, fontSize }`, where `kind` is `field`, `text`, `barcode`
-(CODE128), `qrcode` or `logo`. `normalizeElement()` fills in what is missing.
+`createDesign()` and `createElement()` fill in what is missing. Every element has `id`, `kind`, `x`, `y`, `w`, `h` and
+`rotate` (0, 90, 180 or 270), and:
 
-- `PRESETS` and `getPreset(key)` are sizes to choose from. A key such as `38x90` is a size in mm.
-- `designSize(canvas, preset)` gives the size in mm of a design that was saved with a canvas and a preset.
-- `barcodeSvg(value, width, height)` and `qrSvg(value, size)` show the same codes in an editor. A barcode has the empty
-  space that a scanner needs at its sides. Leave some around a QR code.
-- `printCalibration({ widthMm, heightMm })` prints a frame with the name of each side.
+| Kind | What it has |
+| --- | --- |
+| `text` | `text`, where `{key}` is a field. `size` in mm, `bold`, `align`, `valign`, `fit` (shrink a long text), `lines` (the most it may have) |
+| `barcode` (CODE128), `qrcode` | `text`, as above |
+| `logo` | `source` |
+| `line` | A black box: a thin one is a line |
+| `repeat` | `elements`, once for each item that `content.items` gives. The next one goes `w` mm to the right, or `h` mm down with `direction: 'down'`. `line` draws lines around them. What it is repeated for is in `source`, and `onlyUsed` is for the app |
 
+- A field without a value takes the separator beside it along: `{tag} · {place}` without a place is only the tag.
+- In a repeated part, `content.value` gets the repeated item, and the item of the label as a third argument.
+- `grow: 'width'` or `'height'` makes that side as long as it needs to be, on a continuous roll. Its size in the design is the
+  shortest it gets. What comes after a repeated part moves along.
+- What doesn't fit on a label, or on 1 metre, goes on the next one, with everything around the repeated part.
+- On a label printer a design keeps its true size. `unprintableMm(design)` is how much the printer leaves white at the edges.
+
+For an editor or a preview:
+
+| Function | What it does |
+| --- | --- |
+| `labelPages(design, item, content)` | The labels of one item: `{ widthMm, heightMm, parts }` |
+| `pageSvg(page, { width, height, skipBad })` | One of them as an SVG image, the same as it is printed |
+| `checkLabels(pages, margin)` | What to look out for: `{ id, code, value }` with the code `bad-barcode`, `small-code`, `text-cut` or `outside` |
+| `fieldsIn(text)` | The keys of the fields in a text |
+| `labelRolls()` | The rolls of the Brother QL printers |
+| `barcodeSvg(value, width, height)`, `qrSvg(value, size)` | The codes alone. Leave some empty space around a QR code |
+
+`PRESETS` and `getPreset(key)` are sizes to choose from. A key such as `38x90` is a size in mm.
+`printCalibration({ widthMm, heightMm })` prints a frame with the name of each side.
 `printDesign` uses the roll that the printer says it has. If it doesn't say, the size of the design decides.
+
+### Older designs
+
+A design without `version` has its elements on a `canvas`: `{ elements, canvas, widthMm, heightMm }`. An element is
+`{ id, kind, source, text, x, y, w, h, fontSize }`, where `kind` is `field`, `text`, `barcode`, `qrcode` or `logo`. It is
+printed as before. `isInMm(design)` tells the two apart, and `convertDesign(design)` makes one in mm that looks the same.
+`designSize(canvas, preset)` gives the size in mm of a design that was saved with a canvas and a preset, and
+`normalizeElement()` fills in what an element lacks.
 
 ## Print ready images
 
@@ -76,7 +116,7 @@ Printing on a Brother printer gives `{ count, errors }`, where `errors` is what 
 | `unsupported-printer` | The chosen device is not a label printer that is known here |
 | `not-connected` | There is no printer, or it was unplugged |
 | `unknown-media` | No roll is known for this size |
-| `wrong-media` | `printImages` needs another roll than the one in the printer |
+| `wrong-media` | `printImages`, or a design that grows, needs another roll than the one in the printer |
 | `bad-barcode` | A value has a character that a barcode can't hold, such as å (`details.value`). `barcodeSvg` throws it too |
 | `bad-image` | An image for `printImages` can't be read |
 | `popup-blocked` | The browser blocked the print window |

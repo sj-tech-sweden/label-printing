@@ -1,0 +1,171 @@
+// Where everything on a label goes, for designs in mm. The label printer, the page for other printers and an editor all
+// draw what comes out of here, so they show the same.
+import { barcodeModules, qrModules } from './codes.js'
+import { fillIn, fitText } from './text.js'
+
+// The longest label that a QL prints in one go. What doesn't fit goes on the next label.
+export const LONGEST_MM = 1000
+const LINE_MM = 0.2
+const EPSILON = 0.001
+// Thinner bars than two dots at 300 dpi, and smaller squares than three, are hard to scan.
+const THINNEST_BAR_MM = 0.169
+const SMALLEST_SQUARE_MM = 0.25
+
+/**
+ * One label. All sizes are in mm.
+ * @typedef {object} LabelPage
+ * @property {number} widthMm
+ * @property {number} heightMm
+ * @property {object[]} parts What to draw: `{ id, kind, x, y, w, h, rotate, … }`
+ */
+
+/** Whether a design is measured in mm. The older ones have a canvas instead. */
+export const isInMm = (design) => design.version === 2
+
+/**
+ * The labels of one item. There is more than one when a repeating part doesn't fit on the first.
+ * @returns {LabelPage[]}
+ */
+export function labelPages(design, item, content) {
+  // The side that grows, and the one across it
+  const along = design.grow === 'height' ? ['y', 'h'] : ['x', 'w']
+  const repeats = design.elements
+    .filter((element) => element.kind === 'repeat')
+    .map((element) => ({ element, items: [...(content.items?.(element, item) ?? [])], ...directionOf(element) }))
+  const grows = (repeat) => Boolean(design.grow) && repeat.at === along[0]
+
+  for (const repeat of repeats) {
+    const end = repeat.element[repeat.at] + repeat.element[repeat.side]
+    repeat.pushes = (element) => grows(repeat) && element !== repeat.element && element[repeat.at] >= end - EPSILON
+    const after = design.elements.filter(repeat.pushes)
+    const tail = Math.max(0, ...after.map((element) => element[repeat.at] + element[repeat.side] - end))
+    const room = grows(repeat)
+      ? LONGEST_MM - tail - marginOf(design, along[0])
+      : design[repeat.at === 'x' ? 'widthMm' : 'heightMm']
+    repeat.most = Math.max(1, Math.floor((room - repeat.element[repeat.at] + EPSILON) / repeat.element[repeat.side]))
+  }
+  const count = Math.max(1, ...repeats.map((repeat) => Math.ceil(repeat.items.length / repeat.most)))
+  return Array.from({ length: count }, (_, index) => {
+    const shown = repeats.map((repeat) => ({
+      ...repeat,
+      items: repeat.items.slice(index * repeat.most, (index + 1) * repeat.most),
+    }))
+    return onePage(design, item, content, shown, along)
+  })
+}
+
+const directionOf = (element) => (element.direction === 'down' ? { at: 'y', side: 'h' } : { at: 'x', side: 'w' })
+
+// The end of a label that grows has as much space as its start.
+const marginOf = (design, at) =>
+  design.elements.length ? Math.max(0, Math.min(...design.elements.map((element) => element[at]))) : 0
+
+function onePage(design, item, content, repeats, [at, side]) {
+  const parts = []
+  let end = 0
+  for (const element of design.elements) {
+    const moved = { ...element }
+    for (const repeat of repeats) {
+      if (repeat.pushes(element)) moved[repeat.at] += (repeat.items.length - 1) * repeat.element[repeat.side]
+    }
+    const repeat = repeats.find((each) => each.element === element)
+    if (repeat) {
+      parts.push(...repeated(repeat, item, content))
+      end = Math.max(end, moved[at] + moved[side] * (repeat.at === at ? repeat.items.length : 1))
+      continue
+    }
+    const part = partOf(moved, item, content)
+    if (!part) continue
+    parts.push(part)
+    // A label is only as long as its text needs, also when there is room for a longer one.
+    const shrinks = part.kind === 'text' && at === 'x' && !part.rotate && part.align === 'left'
+    end = Math.max(end, moved[at] + (shrinks ? part.fitted.width : moved[side]))
+  }
+  const page = { widthMm: design.widthMm, heightMm: design.heightMm, parts }
+  if (design.grow) {
+    const key = at === 'x' ? 'widthMm' : 'heightMm'
+    page[key] = Math.min(LONGEST_MM, Math.max(design[key], Math.ceil((end + marginOf(design, at)) * 10 - EPSILON) / 10))
+  }
+  return page
+}
+
+function repeated({ element, items, at, side }, item, content) {
+  const parts = []
+  items.forEach((each, index) => {
+    const from = { x: element.x, y: element.y }
+    from[at] += index * element[side]
+    for (const child of element.elements) {
+      const part = partOf({ ...child, x: from.x + child.x, y: from.y + child.y }, each, content, item)
+      if (part) parts.push({ ...part, index, repeat: element.id })
+    }
+  })
+  if (element.line) {
+    for (let index = 0; index <= items.length && items.length; index += 1) {
+      const middle = element[at] + index * element[side] - LINE_MM / 2
+      const box = at === 'x' ? { x: middle, y: element.y, w: LINE_MM, h: element.h } : { x: element.x, y: middle, w: element.w, h: LINE_MM }
+      parts.push({ id: element.id, repeat: element.id, kind: 'line', rotate: 0, ...box })
+    }
+  }
+  return parts
+}
+
+function partOf(element, item, content, parent) {
+  const { id, kind, x, y, w, h, rotate = 0 } = element
+  const part = { id, kind, x, y, w, h, rotate }
+  if (kind === 'line') return part
+  if (kind === 'logo') {
+    const src = content.logo?.(element, item, parent)
+    return src ? { ...part, src } : null
+  }
+  const value = fillIn(element.text, (source) => content.value({ ...element, source }, item, parent))
+  if (!value) return null
+  if (kind !== 'text') return { ...part, value }
+  const [width, height] = rotate % 180 ? [h, w] : [w, h]
+  const { bold = false, align = 'left' } = element
+  return { ...part, value, bold, align, fitted: fitText(value, element, width, height) }
+}
+
+/**
+ * What the user should know before a design is printed, as `{ id, code, value }` for each element once:
+ * - `bad-barcode`: the value has a character that a barcode can't hold
+ * - `small-code`: the bars or squares are too small to scan
+ * - `text-cut`: the text is too long for its box
+ * - `outside`: it is not whole on the label, or is where a label printer can't print
+ */
+export function checkLabels(pages, margin = { x: 0, y: 0 }) {
+  const found = new Map()
+  const report = (part, code) => {
+    const key = `${part.id} ${code}`
+    if (!found.has(key)) found.set(key, { id: part.id, code, value: part.value })
+  }
+  for (const { widthMm, heightMm, parts } of pages) {
+    for (const part of parts) {
+      const { kind, x, y, w, h } = part
+      const over = (from, length, all, edge) => from < edge - 0.05 || from + length > all - edge + 0.05
+      // Lines may go all the way to the edge.
+      if (kind !== 'line' && (over(x, w, widthMm, margin.x) || over(y, h, heightMm, margin.y)) && !harmless(part, widthMm, heightMm, margin)) {
+        report(part, 'outside')
+      }
+      if (part.fitted?.cut) report(part, 'text-cut')
+      if (kind === 'barcode') {
+        try {
+          if ((part.rotate % 180 ? h : w) / barcodeModules(part.value) < THINNEST_BAR_MM) report(part, 'small-code')
+        } catch {
+          report(part, 'bad-barcode')
+        }
+      }
+      if (kind === 'qrcode' && Math.min(w, h) / qrModules(part.value) < SMALLEST_SQUARE_MM) report(part, 'small-code')
+    }
+  }
+  return [...found.values()]
+}
+
+// The box of a text may be larger than what is in it.
+function harmless(part, widthMm, heightMm, margin) {
+  if (part.kind !== 'text' || part.rotate || !part.fitted.lines.length) return false
+  const { width, size, lines } = part.fitted
+  const left = part.x + (part.align === 'center' ? (part.w - width) / 2 : part.align === 'right' ? part.w - width : 0)
+  const top = part.y + lines[0].y - size * 0.75
+  const bottom = part.y + lines.at(-1).y + size * 0.22
+  return left >= margin.x - 0.05 && left + width <= widthMm - margin.x + 0.05 && top >= margin.y - 0.05 && bottom <= heightMm - margin.y + 0.05
+}

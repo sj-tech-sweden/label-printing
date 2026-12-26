@@ -19,6 +19,7 @@ function blackShare(rows, left, top, right, bottom) {
 
 test('connects, reads the roll and prints one job for each label', async ({ page }) => {
   await open(page, { widthMm: 62, lengthMm: 29 })
+  await page.getByLabel('Design').selectOption('canvas')
   await page.getByRole('button', { name: 'Connect' }).click()
   await expect(log(page)).toContainText('"model": "QL-560"')
   await expect(log(page)).toContainText('"heightMm": 29')
@@ -137,4 +138,92 @@ test('any other printer gets a page of the size of the label', async ({ page, co
   const [, width, height] = pdf.match(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/).map(Number)
   expect(width / 72 * 25.4).toBeCloseTo(62, 0)
   expect(height / 72 * 25.4).toBeCloseTo(29, 0)
+})
+
+test('a design in mm keeps its true size, also where the printer can not reach the edge', async ({ page }) => {
+  await open(page, { widthMm: 62, lengthMm: 29 })
+  await page.getByRole('button', { name: 'Connect' }).click()
+  await expect(log(page)).toContainText('QL-560')
+  const print = (size, elements) =>
+    page.evaluate(
+      ([size, elements]) =>
+        window.labels.printDesign({
+          design: window.labels.createDesign({ ...size, elements }),
+          items: [null],
+          content: { value: () => '' },
+        }),
+      [size, elements],
+    )
+  // 5 mm from the left and the top, where 1.6 and 3 mm can't be printed
+  await print({ widthMm: 62, heightMm: 29 }, [{ kind: 'line', x: 5, y: 5, w: 20, h: 10 }])
+  const [rows] = await sentLabels(page)
+  expect(rows).toHaveLength(271)
+  const [left, top] = [5 * 11.811 - 18, 5 * 11.811 - 36].map(Math.round)
+  expect(blackShare(rows, left + 1, top + 1, left + 235, top + 117)).toBe(1)
+  expect(blackShare(rows, left - 6, 0, left - 2, 271)).toBe(0)
+  expect(blackShare(rows, 0, top + 121, 696, 271)).toBe(0)
+
+  // a label that is larger than the one in the printer is made smaller
+  await page.evaluate(() => (window.pretend.sent = []))
+  await print({ widthMm: 124, heightMm: 58 }, [{ kind: 'line', x: 10, y: 10, w: 40, h: 20 }])
+  const [smaller] = await sentLabels(page)
+  expect(blackShare(smaller, left + 1, top + 1, left + 235, top + 117)).toBe(1)
+  expect(blackShare(smaller, left + 240, 0, 696, 271)).toBe(0)
+})
+
+test('a strip is as long as its sockets need, with the spacing that it says', async ({ page }) => {
+  await open(page, { widthMm: 29, lengthMm: 0 })
+  await page.getByLabel('Design').selectOption('strip')
+  await page.getByRole('button', { name: 'Connect' }).click()
+  await page.getByRole('button', { name: 'Print two labels' }).click()
+  await expect(log(page)).toContainText('"count": 2')
+  const strips = await sentLabels(page)
+  // 9 mm to the first socket, 20 mm for each and 2.5 mm at the end
+  const mm = (value) => Math.round(value * 11.811)
+  expect(strips.map((rows) => rows.length)).toEqual([mm(111.5), mm(71.5)])
+  // A quarter turn clockwise: what is to the left on the strip comes first. The lines go straight across the tape.
+  const lines = strips[1].map((_row, y) => blackShare(strips[1], 40, y, 260, y + 1) > 0.95).flatMap((full, y) => (full ? [y] : []))
+  const starts = lines.filter((y) => !lines.includes(y - 1))
+  expect(starts).toHaveLength(4)
+  starts.forEach((y, index) => expect(Math.abs(y - mm(8.9 + index * 20))).toBeLessThan(2))
+
+  await page.evaluate(() => Object.assign(window.pretend, { widthMm: 29, lengthMm: 90 }))
+  await page.getByRole('button', { name: 'Print two labels' }).click()
+  await expect(log(page)).toContainText('wrong-media')
+})
+
+test('a long text shrinks, then goes on two lines or is cut', async ({ page }) => {
+  await page.goto('/')
+  const fit = (text, options) =>
+    page.evaluate(
+      ([text, options]) => {
+        const { createDesign, labelPages } = window.labels
+        const design = createDesign({ elements: [{ kind: 'text', text, w: 30, h: 8, size: 4, ...options }] })
+        const { lines, size, cut, width } = labelPages(design, null, {})[0].parts[0].fitted
+        return { lines: lines.map((line) => line.text), size, cut, width }
+      },
+      [text, options],
+    )
+  expect(await fit('Short', {})).toMatchObject({ lines: ['Short'], size: 4, cut: false })
+  const shrunk = await fit('Moving light 300 W, white', {})
+  expect(shrunk.size).toBeLessThan(4)
+  expect(shrunk.size).toBeGreaterThan(2)
+  expect(shrunk.width).toBeLessThanOrEqual(30)
+  const two = await fit('Moving light 300 W', { lines: 2, bold: true })
+  expect(two).toMatchObject({ lines: ['Moving light 300', 'W'], cut: false })
+  expect(two.size).toBeGreaterThan(3)
+  const cut = await fit('Moving light 300 W, white', { fit: false })
+  expect(cut).toMatchObject({ size: 4, cut: true })
+  expect(cut.lines[0]).toMatch(/^Moving light.*…$/)
+})
+
+test('strips of different lengths get a page each of their own size on any other printer', async ({ page, context }) => {
+  await context.addInitScript(() => (window.print = () => {}))
+  await page.goto('/')
+  await page.getByLabel('Design').selectOption('strip')
+  const [popup] = await Promise.all([page.waitForEvent('popup'), page.getByRole('button', { name: 'another printer' }).click()])
+  await expect(log(page)).toContainText('"count": 2')
+  const pdf = (await popup.pdf({ preferCSSPageSize: true })).toString('latin1')
+  const widths = [...pdf.matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g)].map((box) => Math.round((box[1] / 72) * 25.4))
+  expect(widths.sort()).toEqual([112, 72])
 })
