@@ -52,7 +52,8 @@ An element is `{ id, kind, source, text, x, y, w, h, fontSize }`, where `kind` i
 
 - `PRESETS` and `getPreset(key)` are sizes to choose from. A key such as `38x90` is a size in mm.
 - `designSize(canvas, preset)` gives the size in mm of a design that was saved with a canvas and a preset.
-- `barcodeSvg(value, width, height)` and `qrSvg(value, size)` show the same codes in an editor.
+- `barcodeSvg(value, width, height)` and `qrSvg(value, size)` show the same codes in an editor. A barcode has the empty
+  space that a scanner needs at its sides. Leave some around a QR code.
 - `printCalibration({ widthMm, heightMm })` prints a frame with the name of each side.
 
 `printDesign` uses the roll that the printer says it has. If it doesn't say, the size of the design decides.

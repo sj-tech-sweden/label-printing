@@ -1,6 +1,7 @@
 import { DEVICES, MEDIA } from '@thermal-label/brother-ql-core'
 import { describe, expect, test } from 'vitest'
 import { PRESETS, barcodeSvg, designSize, getPreset, normalizeElement, pageHtml, qrSvg } from '../src/index.js'
+import { drawBarcode } from '../src/codes.js'
 import { continuousMedia, layOut, mediaForSize } from '../src/media.js'
 
 const ql = DEVICES.QL_560.engines[0]
@@ -71,6 +72,26 @@ describe('codes', () => {
 
   test('a value that a barcode can not hold is an error with a code', () => {
     expect(() => barcodeSvg('Högtalare')).toThrow(expect.objectContaining({ code: 'bad-barcode' }))
+  })
+
+  test('a barcode keeps the empty space that a scanner needs', () => {
+    const svg = barcodeSvg('MH-0001')
+    const size = Number(/viewBox="0 0 (\d+) 1"/.exec(svg)[1])
+    const bars = [...svg.matchAll(/M(\d+) 0h(\d+)/g)].map(([, x, width]) => [Number(x), Number(width)])
+    expect(bars[0][0]).toBe(10)
+    expect(size - bars.at(-1)[0] - bars.at(-1)[1]).toBe(10)
+  })
+
+  // Tried with a barcode reader: with whole dots it can't read bars thinner than 2 dots, with grey edges it can.
+  test('bars end on whole dots, but not in a barcode that is too small for it', () => {
+    const edges = (width) => {
+      const drawn = []
+      drawBarcode({ fillRect: (x, _y, w) => drawn.push(x, x + w) }, 'MH-0001', 0, 0, width, 50)
+      return drawn
+    }
+    const modules = Number(/viewBox="0 0 (\d+)/.exec(barcodeSvg('MH-0001'))[1])
+    expect(edges(modules * 2.3).every(Number.isInteger)).toBe(true)
+    expect(edges(modules * 1.6).every(Number.isInteger)).toBe(false)
   })
 
   test('numbers work', () => {
