@@ -9,6 +9,7 @@ const qrcode = (value, x, y, side) => ({ kind: 'qrcode', text: value, x, y, w: s
 /**
  * Ready-made designs in mm: `{ key, design }`. The app gives the texts, with its own fields in them, and a name for each
  * key. A design that needs a text that isn't given is left out.
+ * Each has a QR code or a barcode, never both.
  * @param {object} texts
  * @param {string} texts.title What the item is called, such as `{name}`
  * @param {string} texts.code What identifies it and is easy to scan, such as `{asset_tag}`
@@ -27,9 +28,9 @@ export function readyDesigns({ title, code, link = code, details = '', more = ''
     standard: {
       widthMm: 62,
       heightMm: 29,
-      elements: [text(title, 3, 3.5, 36, 5.5, 4.5, bold), text(second, 3, 9.5, 36, 4, 3), barcode(code, 3, 14.5, 36, 11), qrcode(link, 41, 5.5, 18)],
+      elements: [text(title, 27, 3.5, 32, 11, 4.8, { ...bold, lines: 2 }), text(code, 27, 15, 32, 5.5, 4.8), text(details, 27, 21.5, 32, 4, 3), qrcode(link, 3, 3.5, 22)],
     },
-    qr: { widthMm: 62, heightMm: 29, elements: [text(title, 27, 4, 32, 12, 5, { ...bold, lines: 2 }), text(code, 27, 17, 32, 7, 5), qrcode(link, 3, 3.5, 22)] },
+    qr: { widthMm: 62, heightMm: 29, elements: [text(code, 27, 3.5, 32, 22, 9, { ...bold, lines: 2 }), qrcode(link, 3, 3.5, 22)] },
     barcode: { widthMm: 62, heightMm: 29, elements: [text(title, 3, 3.5, 56, 5.5, 4.5, bold), barcode(code, 3, 9.5, 56, 11), text(code, 3, 21, 56, 4.5, 4, { align: 'center' })] },
     // To read from far away
     text: { widthMm: 62, heightMm: 29, elements: [text(code, 3, 4, 56, 13, 13, { ...bold, align: 'center' }), text(title, 3, 18, 56, 7, 5, { align: 'center' })] },
@@ -42,14 +43,17 @@ export function readyDesigns({ title, code, link = code, details = '', more = ''
     large: {
       widthMm: 100,
       heightMm: 62,
+      elements: [text(title, 5, 5, 54, 18, 8, { ...bold, lines: 2 }), text(code, 5, 25, 54, 9, 8), text(details, 5, 37, 54, 5, 4), text(more, 5, 43, 54, 5, 4), qrcode(link, 62, 5, 33), ...picture(62, 41, 33, 16)],
+    },
+    largeBarcode: {
+      widthMm: 100,
+      heightMm: 62,
       elements: [
-        text(title, 5, 4, 62, 15, 7, { ...bold, lines: 2 }),
-        text(code, 5, 20, 62, 7, 6),
-        barcode(code, 5, 28, 62, 15),
-        ...(details ? [text(details, 5, 45, 62, 5, 4)] : []),
-        ...(more ? [text(more, 5, 51, 62, 5, 4)] : []),
-        qrcode(link, 70, 5, 25),
-        ...picture(70, 38, 25, 18),
+        text(title, 5, 5, logo ? 62 : 90, 16, 7.5, { ...bold, lines: 2 }),
+        ...picture(70, 5, 25, 16),
+        text([details, more].filter(Boolean).join(' · '), 5, 23, 90, 5, 4),
+        barcode(code, 5, 30, 90, 18),
+        text(code, 5, 49, 90, 8, 7, { align: 'center' }),
       ],
     },
     sign: { widthMm: 100, heightMm: 62, elements: [text(title, 4, 5, 92, 27, 16, { ...bold, align: 'center', lines: 2 }), text(code, 4, 35, 60, 20, 12), qrcode(link, 70, 32, 25)] },

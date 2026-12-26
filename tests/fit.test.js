@@ -13,6 +13,10 @@ describe('ready-made designs', () => {
     expect(problems(design)).toEqual([])
   })
 
+  test('never have both a QR code and a barcode', () => {
+    for (const design of Object.values(ready)) expect(byKind(design, 'qrcode').length + byKind(design, 'barcode').length).toBeLessThan(2)
+  })
+
   test('leave out what the app has no text for', () => {
     const few = readyDesigns({ title: '{name}', code: '{tag}' })
     expect(few.map(({ key }) => key)).not.toContain('owner')
@@ -21,9 +25,9 @@ describe('ready-made designs', () => {
   })
 
   test('hold a link in the QR code when there is one', () => {
-    const [{ design }] = readyDesigns({ ...texts, link: 'https://example.com/{tag}' })
-    expect(byKind(design, 'qrcode')[0].text).toBe('https://example.com/{tag}')
-    expect(byKind(design, 'barcode')[0].text).toBe('{tag}')
+    const linked = readyDesigns({ ...texts, link: 'https://example.com/{tag}' }).map(({ design }) => design)
+    expect(new Set(linked.flatMap((design) => byKind(design, 'qrcode')).map((code) => code.text))).toEqual(new Set(['https://example.com/{tag}']))
+    expect(new Set(linked.flatMap((design) => byKind(design, 'barcode')).map((code) => code.text))).toEqual(new Set(['{tag}']))
   })
 })
 
@@ -39,7 +43,7 @@ describe('a design on another size', () => {
     { widthMm: 62, heightMm: 30, grow: 'height' },
   ]
   // The ones with little on them fit on everything. A lot on a small label is too small to scan, and the user is told.
-  const cases = ['qr', 'text', 'owner', 'sign', 'small', 'long', 'strip'].flatMap((key) => sizes.map((size) => [key, size]))
+  const cases = ['standard', 'qr', 'text', 'owner', 'sign', 'small', 'long', 'strip'].flatMap((key) => sizes.map((size) => [key, size]))
 
   test.each(cases)('%s on %o stays whole, with every element', (key, size) => {
     const [page] = labelPages(ready[key], item, content)
