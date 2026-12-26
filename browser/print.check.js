@@ -163,12 +163,10 @@ test('a design in mm keeps its true size, also where the printer can not reach t
   expect(blackShare(rows, left - 6, 0, left - 2, 271)).toBe(0)
   expect(blackShare(rows, 0, top + 121, 696, 271)).toBe(0)
 
-  // a label that is larger than the one in the printer is made smaller
+  // one that is larger than the label in the printer would be cut
   await page.evaluate(() => (window.pretend.sent = []))
-  await print({ widthMm: 124, heightMm: 58 }, [{ kind: 'line', x: 10, y: 10, w: 40, h: 20 }])
-  const [smaller] = await sentLabels(page)
-  expect(blackShare(smaller, left + 1, top + 1, left + 235, top + 117)).toBe(1)
-  expect(blackShare(smaller, left + 240, 0, 696, 271)).toBe(0)
+  await expect(print({ widthMm: 100, heightMm: 62 }, [{ kind: 'line', x: 10, y: 10, w: 40, h: 20 }])).rejects.toThrow("doesn't fit")
+  expect(await sentLabels(page)).toEqual([])
 })
 
 test('a strip is as long as its sockets need, with the spacing that it says', async ({ page }) => {
@@ -226,4 +224,54 @@ test('strips of different lengths get a page each of their own size on any other
   const pdf = (await popup.pdf({ preferCSSPageSize: true })).toString('latin1')
   const widths = [...pdf.matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g)].map((box) => Math.round((box[1] / 72) * 25.4))
   expect(widths.sort()).toEqual([112, 72])
+})
+
+test('copies come after each other, tells how far it is, and can be stopped', async ({ page }) => {
+  await open(page, { widthMm: 62, lengthMm: 29 })
+  await page.getByRole('button', { name: 'Connect' }).click()
+  await expect(log(page)).toContainText('QL-560')
+  const print = (stopAt) =>
+    page.evaluate(async (stopAt) => {
+      const stop = new AbortController()
+      const steps = []
+      const { createDesign, printDesign } = window.labels
+      const job = {
+        design: createDesign({ elements: [{ kind: 'line', x: 5, y: 5, w: 20, h: 10 }, { kind: 'text', text: '{name}', x: 5, y: 16, w: 50, h: 8, size: 8 }] }),
+        items: ['I', 'WWWWWW'],
+        content: { value: (_element, item) => item },
+        copies: 2,
+        signal: stop.signal,
+        onProgress: (sent, count) => {
+          steps.push([sent, count])
+          if (sent === stopAt) stop.abort()
+        },
+      }
+      return printDesign(job).then(({ count }) => ({ steps, count }), ({ code, details }) => ({ steps, code, details }))
+    }, stopAt)
+  expect(await print()).toEqual({ count: 4, steps: [[1, 4], [2, 4], [3, 4], [4, 4]] })
+  const labels = await sentLabels(page)
+  expect(labels[1]).toEqual(labels[0])
+  expect(labels[3]).toEqual(labels[2])
+  expect(labels[2]).not.toEqual(labels[0])
+  expect(await print(1)).toEqual({ steps: [[1, 4]], code: 'stopped', details: { sent: 1, count: 4 } })
+})
+
+test('the edges of letters are clean', async ({ page }) => {
+  await open(page, { widthMm: 62, lengthMm: 29 })
+  await page.getByRole('button', { name: 'Connect' }).click()
+  await expect(log(page)).toContainText('QL-560')
+  await page.evaluate(() =>
+    window.labels.printDesign({
+      design: window.labels.createDesign({ elements: [{ kind: 'text', text: 'Ill', x: 5, y: 5, w: 50, h: 18, size: 18, bold: true }] }),
+      items: [null],
+      content: {},
+    }),
+  )
+  const [rows] = await sentLabels(page)
+  // The sides of an upright letter are straight. Grey edges would jump between two dots.
+  const edges = Array.from({ length: 60 }, (_, index) => {
+    const line = Array.from({ length: 718 }, (_, x) => Number(isBlack(rows, x, 105 + index)))
+    return line.flatMap((black, x) => (black !== line[x - 1] && x ? [x] : [])).join()
+  })
+  expect(new Set(edges).size).toBe(1)
 })

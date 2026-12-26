@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import {
+  checkItems,
   checkLabels,
   convertDesign,
   createDesign,
@@ -175,4 +176,53 @@ test('the rolls to choose from', () => {
   expect(rolls[0]).toMatchObject({ widthMm: 12, heightMm: 0 })
   expect(rolls).toContainEqual({ widthMm: 62, heightMm: 29, name: expect.stringContaining('DK-11209') })
   expect(rolls.filter((roll) => roll.widthMm === 62 && !roll.heightMm)).toHaveLength(1)
+})
+
+describe('line breaks', () => {
+  const lines = (text, values = {}, more = {}) =>
+    labelPages(createDesign({ elements: [{ kind: 'text', text, w: 50, h: 20, ...more }] }), values, { value: ({ source }, item) => item[source] })[0]
+      .parts.flatMap((part) => part.fitted.lines.map((line) => line.text))
+
+  test('begin a line, also when there is one line at most', () => {
+    expect(lines('Example Rental\nStorage road 4')).toEqual(['Example Rental', 'Storage road 4'])
+    expect(lines('One\n\nTwo')).toEqual(['One', '', 'Two'])
+  })
+  test('a line without values is left out, and a value stays on its line', () => {
+    const text = '{name}\n{contact} · {phone}\n{street}'
+    expect(lines(text, { name: 'Ada', phone: '123', street: 'Road\n4' })).toEqual(['Ada', '123', 'Road 4'])
+    expect(lines(text, { name: 'Ada', street: 'Road 4' })).toEqual(['Ada', 'Road 4'])
+  })
+  test('the lines that are left are for what is long', () => {
+    expect(lines('Ada\nA street with a name that is very long', {}, { lines: 3, size: 4, fit: false })).toHaveLength(3)
+  })
+})
+
+describe('more problems', () => {
+  const codes = (elements, values = {}, margin) =>
+    checkLabels(labelPages(createDesign({ elements }), values, { value: ({ source }, item) => item[source] }), margin).map(({ code }) => code)
+
+  test('a value that is too long for a QR code, or that is missing', () => {
+    expect(codes([{ kind: 'qrcode', text: '{link}' }], { link: 'x'.repeat(3000) })).toEqual(['bad-qrcode'])
+    expect(codes([{ kind: 'barcode', text: '{code}' }])).toEqual(['no-value'])
+  })
+  test('something on top of a code', () => {
+    const code = { kind: 'qrcode', text: 'A', x: 10, y: 3, w: 20, h: 20 }
+    expect(codes([code, { kind: 'text', text: 'Name', x: 25, y: 8, w: 20, h: 6 }])).toEqual(['close-code'])
+    expect(codes([code, { kind: 'text', text: 'Name', x: 32, y: 8, w: 20, h: 6 }])).toEqual([])
+    // The box is on top of it, but the text is not
+    expect(codes([code, { kind: 'text', text: 'Name', x: 5, y: 8, w: 50, h: 6, align: 'right' }])).toEqual([])
+  })
+  test('for many items, with the items that they are about', () => {
+    const design = createDesign({ elements: [{ kind: 'barcode', text: '{code}', x: 5, y: 5 }] })
+    const found = checkItems(design, [{ code: 'A' }, {}, { code: 'å' }, {}], { value: ({ source }, item) => item[source] })
+    expect(found).toMatchObject([{ code: 'no-value', items: [1, 3] }, { code: 'bad-barcode', value: 'å', items: [2] }])
+  })
+})
+
+test('a turned text is measured where it is', () => {
+  const text = { kind: 'text', text: 'Name', x: 1, y: 5, w: 6, h: 20, size: 3, rotate: 90 }
+  const pages = (more) => labelPages(createDesign({ elements: [{ ...text, ...more }] }), {}, {})
+  // In the middle of its box, which reaches further than the printer
+  expect(checkLabels(pages(), { x: 2, y: 3 })).toEqual([])
+  expect(checkLabels(pages({ valign: 'bottom' }), { x: 2, y: 3 })).toMatchObject([{ code: 'outside' }])
 })

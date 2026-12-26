@@ -2,7 +2,6 @@
 // One printer at a time.
 import { fromUSBDevice } from '@thermal-label/brother-ql-web'
 import { describeMedia } from './media.js'
-import { encodeLabel } from './encode.js'
 import { LabelPrintError } from './errors.js'
 
 const BROTHER = 0x04f9
@@ -91,23 +90,25 @@ export async function openPrinter() {
   if (!isConnected()) throw new LabelPrintError('not-connected', 'No printer is connected')
   const status = await readStatus()
   if (!isConnected()) throw new LabelPrintError('not-connected', 'The printer was disconnected')
-  return { engine: printer.device.engines[0], media: loadedMedia, status }
+  return { device: printer.device, engine: printer.device.engines[0], media: loadedMedia, status }
 }
 
 /**
- * Prints canvases, one job each.
+ * Sends labels to the printer, as `encodeLabel` makes them.
+ * @param {Uint8Array[]} jobs
+ * @param {{ onProgress?: (sent: number, count: number) => void, signal?: AbortSignal }} [options]
  * @returns {Promise<{ count: number, errors: { code: string, message: string }[] }>}
  */
-export async function sendCanvases(canvases, media, { cut, rotate }) {
+export async function sendJobs(jobs, { onProgress, signal } = {}) {
   const target = printer
-  for (const canvas of canvases) {
+  for (const [sent, bytes] of jobs.entries()) {
+    if (signal?.aborted) throw new LabelPrintError('stopped', `Stopped after ${sent} of ${jobs.length} labels`, { sent, count: jobs.length })
     if (!target?.connected) throw new LabelPrintError('not-connected', 'The printer was disconnected')
-    const image = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height)
-    const bytes = encodeLabel(image, media, target.device, { cut, rotate })
     // `print()` of the library can't leave out the cut or print on the oldest models. These two are
     // private in its types, so its version is locked in package.json.
     await target.serializer.run(() => target.writeChunked(bytes))
+    onProgress?.(sent + 1, jobs.length)
   }
   const status = await readStatus()
-  return { count: canvases.length, errors: status?.errors ?? [] }
+  return { count: jobs.length, errors: status?.errors ?? [] }
 }

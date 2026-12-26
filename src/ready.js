@@ -56,7 +56,7 @@ export function readyDesigns({ title, code, link = code, details = '', more = ''
         text(code, 5, 49, 90, 8, 7, { align: 'center' }),
       ],
     },
-    sign: { widthMm: 100, heightMm: 62, elements: [text(title, 4, 5, 92, 27, 16, { ...bold, align: 'center', lines: 2 }), text(code, 4, 35, 60, 20, 12), qrcode(link, 70, 32, 25)] },
+    sign: { widthMm: 100, heightMm: 62, elements: [text(title, 4, 4, 92, 26, 16, { ...bold, align: 'center', lines: 2 }), text(code, 4, 35, 60, 20, 12), qrcode(link, 70, 33, 25)] },
     // Upright, for a case or a shelf
     upright: {
       widthMm: 62,

@@ -57,12 +57,15 @@ await printDesign({ ...job, cut: true }) // on the connected Brother printer
 await printOnPaper({ ...job, title: 'Labels' }) // on any printer. `sheet` puts many on a page
 ```
 
+Both take `copies`, how many of each label. `printDesign` also takes `onProgress(sent, count)`, and an `AbortSignal` as `signal`
+that stops before the next label. `printOnPaper` takes `skip`, how many labels are gone already on the first sheet.
+
 `createDesign()` and `createElement()` fill in what is missing. Every element has `id`, `kind`, `x`, `y`, `w`, `h` and
 `rotate` (0, 90, 180 or 270), and:
 
 | Kind | What it has |
 | --- | --- |
-| `text` | `text`, where `{key}` is a field. `size` in mm, `bold`, `align`, `valign`, `fit` (shrink a long text), `lines` (the most it may have) |
+| `text` | `text`, where `{key}` is a field. `size` in mm, `bold`, `align`, `valign`, `fit` (shrink a long text), `lines` (the most it may have). A line break in the text begins a line, which is left out when its fields have no value |
 | `barcode` (CODE128), `qrcode` | `text`, as above |
 | `logo` | `source` |
 | `line` | A black box: a thin one is a line |
@@ -73,7 +76,7 @@ await printOnPaper({ ...job, title: 'Labels' }) // on any printer. `sheet` puts 
 - `grow: 'width'` or `'height'` makes that side as long as it needs to be, on a continuous roll. Its size in the design is the
   shortest it gets. What comes after a repeated part moves along.
 - What doesn't fit on a label, or on 1 metre, goes on the next one, with everything around the repeated part.
-- On a label printer a design keeps its true size. `unprintableMm(design)` is how much the printer leaves white at the edges.
+- On a label printer a design keeps its true size, and one that is larger than the label in the printer is not printed. `unprintableMm(design)` is how much the printer leaves white at the edges.
 
 To start from something, and for labels of another size:
 
@@ -88,12 +91,13 @@ For an editor or a preview:
 | --- | --- |
 | `labelPages(design, item, content)` | The labels of one item: `{ widthMm, heightMm, parts }` |
 | `pageSvg(page, { width, height, skipBad })` | One of them as an SVG image, the same as it is printed |
-| `checkLabels(pages, margin)` | What to look out for: `{ id, code, value }` with the code `bad-barcode`, `small-code`, `text-cut` or `outside` |
+| `checkLabels(pages, margin)` | What to look out for: `{ id, code, value }` with the code `bad-barcode`, `bad-qrcode`, `small-code`, `close-code` (something is on top of it), `no-value` (it is left out), `text-cut` or `outside` |
+| `checkItems(design, items, content, margin)` | The same for many items, before they are printed. `items` says which ones each problem is about |
 | `fieldsIn(text)` | The keys of the fields in a text |
 | `labelRolls()` | The rolls of the Brother QL printers |
 | `barcodeSvg(value, width, height)`, `qrSvg(value, size)` | The codes alone. Leave some empty space around a QR code |
 
-`PRESETS` and `getPreset(key)` are sizes to choose from. A key such as `38x90` is a size in mm.
+`PRESETS` and `getPreset(key)` are sizes to choose from. Those with `mode: 'grid'` are A4 sheets of labels, for `sheet`. A key such as `38x90` is a size in mm.
 `printCalibration({ widthMm, heightMm })` prints a frame with the name of each side.
 `printDesign` uses the roll that the printer says it has. If it doesn't say, the size of the design decides.
 
@@ -125,6 +129,9 @@ Printing on a Brother printer gives `{ count, errors }`, where `errors` is what 
 | `unknown-media` | No roll is known for this size |
 | `wrong-media` | `printImages`, or a design that grows, needs another roll than the one in the printer |
 | `bad-barcode` | A value has a character that a barcode can't hold, such as å (`details.value`). `barcodeSvg` throws it too |
+| `bad-qrcode` | A value is too long for a QR code (`details.value`). `qrSvg` throws it too |
+| `too-large` | A design in mm is larger than the label in the printer (`details.loaded`) |
+| `stopped` | The `signal` stopped it, after `details.sent` labels |
 | `bad-image` | An image for `printImages` can't be read |
 | `popup-blocked` | The browser blocked the print window |
 

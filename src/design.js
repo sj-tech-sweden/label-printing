@@ -30,13 +30,13 @@ import { continuousMedia, layOut, mediaForSize } from './media.js'
  * @property {number} w
  * @property {number} h
  * @property {0|90|180|270} rotate How far its content is turned in the box, clockwise
- * @property {string} [text] What a text or a code shows. `{key}` is a field.
+ * @property {string} [text] What a text or a code shows. `{key}` is a field. A text may have line breaks.
  * @property {number} [size] The size of a text
  * @property {boolean} [bold]
  * @property {'left'|'center'|'right'} [align]
  * @property {'top'|'middle'|'bottom'} [valign]
  * @property {boolean} [fit] Shrink a long text
- * @property {number} [lines] The most lines a text may have
+ * @property {number} [lines] The most lines a text may have. It always has those that begin with a line break.
  * @property {string} [source] Which logo, or what a repeating part is repeated for. The app decides what it means.
  * @property {'right'|'down'} [direction] Where the next repeated part goes
  * @property {boolean} [line] Lines around the repeated parts
@@ -52,25 +52,37 @@ import { continuousMedia, layOut, mediaForSize } from './media.js'
  * @property {MmElement[]} elements
  */
 
+// A sheet of labels has them in the middle of the paper.
+function a4(cols, rows, labelW, labelH, gapX = 0) {
+  const margin = (paper, used) => Math.round((paper - used) * 50) / 100
+  return {
+    key: `a4-${cols}x${rows}`,
+    mode: 'grid',
+    pageW: 210,
+    pageH: 297,
+    cols,
+    rows,
+    labelW,
+    labelH,
+    gapX,
+    gapY: 0,
+    marginX: margin(210, cols * labelW + (cols - 1) * gapX),
+    marginY: margin(297, rows * labelH),
+  }
+}
+
 /** Sizes to choose from. `grid` is a sheet with many labels. */
 export const PRESETS = Object.freeze({
   '62x29': { key: '62x29', mode: 'single', labelW: 62, labelH: 29 },
   '62x100': { key: '62x100', mode: 'single', labelW: 62, labelH: 100 },
   '50x25': { key: '50x25', mode: 'single', labelW: 50, labelH: 25 },
-  'a4-3x8': {
-    key: 'a4-3x8',
-    mode: 'grid',
-    pageW: 210,
-    pageH: 297,
-    cols: 3,
-    rows: 8,
-    labelW: 63.5,
-    labelH: 33.9,
-    gapX: 2.5,
-    gapY: 0,
-    marginX: 8,
-    marginY: 12,
-  },
+  // Avery L7159, L7160, L7651, L7162, L7163 and L7165, and other brands with the same sizes
+  'a4-3x8': a4(3, 8, 63.5, 33.9, 2.5),
+  'a4-3x7': a4(3, 7, 63.5, 38.1, 2.5),
+  'a4-5x13': a4(5, 13, 38.1, 21.2, 2.5),
+  'a4-2x8': a4(2, 8, 99.1, 33.9, 2.5),
+  'a4-2x7': a4(2, 7, 99.1, 38.1, 2.5),
+  'a4-2x4': a4(2, 4, 99.1, 67.7, 2.5),
 })
 
 /** The preset with this key. A key such as `38x90` is a label of that size in mm. */

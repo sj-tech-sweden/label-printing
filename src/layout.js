@@ -17,6 +17,7 @@ const SMALLEST_SQUARE_MM = 0.25
  * @property {number} widthMm
  * @property {number} heightMm
  * @property {object[]} parts What to draw: `{ id, kind, x, y, w, h, rotate, … }`
+ * @property {string[]} empty The ids of the codes that are left out, because this item has no value for them
  */
 
 /** Whether a design is measured in mm. The older ones have a canvas instead. */
@@ -62,6 +63,7 @@ const marginOf = (design, at) =>
 
 function onePage(design, item, content, repeats, [at, side]) {
   const parts = []
+  const empty = []
   let end = 0
   for (const element of design.elements) {
     const moved = { ...element }
@@ -70,18 +72,18 @@ function onePage(design, item, content, repeats, [at, side]) {
     }
     const repeat = repeats.find((each) => each.element === element)
     if (repeat) {
-      parts.push(...repeated(repeat, item, content))
+      parts.push(...repeated(repeat, item, content, empty))
       end = Math.max(end, moved[at] + moved[side] * (repeat.at === at ? repeat.items.length : 1))
       continue
     }
-    const part = partOf(moved, item, content)
+    const part = partOf(moved, item, content, undefined, empty)
     if (!part) continue
     parts.push(part)
     // A label is only as long as its text needs, also when there is room for a longer one.
     const shrinks = part.kind === 'text' && at === 'x' && !part.rotate && part.align === 'left'
     end = Math.max(end, moved[at] + (shrinks ? part.fitted.width : moved[side]))
   }
-  const page = { widthMm: design.widthMm, heightMm: design.heightMm, parts }
+  const page = { widthMm: design.widthMm, heightMm: design.heightMm, parts, empty }
   if (design.grow) {
     const key = at === 'x' ? 'widthMm' : 'heightMm'
     page[key] = Math.min(LONGEST_MM, Math.max(design[key], Math.ceil((end + marginOf(design, at)) * 10 - EPSILON) / 10))
@@ -89,13 +91,13 @@ function onePage(design, item, content, repeats, [at, side]) {
   return page
 }
 
-function repeated({ element, items, at, side }, item, content) {
+function repeated({ element, items, at, side }, item, content, empty) {
   const parts = []
   items.forEach((each, index) => {
     const from = { x: element.x, y: element.y }
     from[at] += index * element[side]
     for (const child of element.elements) {
-      const part = partOf({ ...child, x: from.x + child.x, y: from.y + child.y }, each, content, item)
+      const part = partOf({ ...child, x: from.x + child.x, y: from.y + child.y }, each, content, item, empty)
       if (part) parts.push({ ...part, index, repeat: element.id })
     }
   })
@@ -109,7 +111,7 @@ function repeated({ element, items, at, side }, item, content) {
   return parts
 }
 
-function partOf(element, item, content, parent) {
+function partOf(element, item, content, parent, empty) {
   const { id, kind, x, y, w, h, rotate = 0 } = element
   const part = { id, kind, x, y, w, h, rotate }
   if (kind === 'line') return part
@@ -118,7 +120,10 @@ function partOf(element, item, content, parent) {
     return src ? { ...part, src } : null
   }
   const value = fillIn(element.text, (source) => content.value({ ...element, source }, item, parent))
-  if (!value) return null
+  if (!value) {
+    if (kind !== 'text') empty.push(id)
+    return null
+  }
   if (kind !== 'text') return { ...part, value }
   const [width, height] = rotate % 180 ? [h, w] : [w, h]
   const { bold = false, align = 'left' } = element
@@ -128,7 +133,10 @@ function partOf(element, item, content, parent) {
 /**
  * What the user should know before a design is printed, as `{ id, code, value }` for each element once:
  * - `bad-barcode`: the value has a character that a barcode can't hold
+ * - `bad-qrcode`: the value is too long for a QR code
  * - `small-code`: the bars or squares are too small to scan
+ * - `close-code`: something is on top of a code, or so close that it is hard to scan
+ * - `no-value`: a code is left out, because there is no value for it
  * - `text-cut`: the text is too long for its box
  * - `outside`: it is not whole on the label, or is where a label printer can't print
  */
@@ -138,14 +146,14 @@ export function checkLabels(pages, margin = { x: 0, y: 0 }) {
     const key = `${part.id} ${code}`
     if (!found.has(key)) found.set(key, { id: part.id, code, value: part.value })
   }
-  for (const { widthMm, heightMm, parts } of pages) {
+  for (const { widthMm, heightMm, parts, empty = [] } of pages) {
+    for (const id of empty) report({ id }, 'no-value')
     for (const part of parts) {
-      const { kind, x, y, w, h } = part
+      const { kind, w, h } = part
+      const box = inkOf(part)
       const over = (from, length, all, edge) => from < edge - 0.05 || from + length > all - edge + 0.05
       // Lines may go all the way to the edge.
-      if (kind !== 'line' && (over(x, w, widthMm, margin.x) || over(y, h, heightMm, margin.y)) && !harmless(part, widthMm, heightMm, margin)) {
-        report(part, 'outside')
-      }
+      if (kind !== 'line' && (over(box.x, box.w, widthMm, margin.x) || over(box.y, box.h, heightMm, margin.y))) report(part, 'outside')
       if (part.fitted?.cut) report(part, 'text-cut')
       if (kind === 'barcode') {
         try {
@@ -154,18 +162,43 @@ export function checkLabels(pages, margin = { x: 0, y: 0 }) {
           report(part, 'bad-barcode')
         }
       }
-      if (kind === 'qrcode' && Math.min(w, h) / qrModules(part.value) < SMALLEST_SQUARE_MM) report(part, 'small-code')
+      let space = 0
+      if (kind === 'qrcode') {
+        try {
+          space = Math.min(w, h) / qrModules(part.value)
+          if (space < SMALLEST_SQUARE_MM) report(part, 'small-code')
+        } catch {
+          report(part, 'bad-qrcode')
+        }
+      }
+      if (['barcode', 'qrcode'].includes(kind) && parts.some((other) => other !== part && near(inkOf(part), inkOf(other), space / 2))) report(part, 'close-code')
     }
   }
   return [...found.values()]
 }
 
-// The box of a text may be larger than what is in it.
-function harmless(part, widthMm, heightMm, margin) {
-  if (part.kind !== 'text' || part.rotate || !part.fitted.lines.length) return false
-  const { width, size, lines } = part.fitted
-  const left = part.x + (part.align === 'center' ? (part.w - width) / 2 : part.align === 'right' ? part.w - width : 0)
-  const top = part.y + lines[0].y - size * 0.75
-  const bottom = part.y + lines.at(-1).y + size * 0.22
-  return left >= margin.x - 0.05 && left + width <= widthMm - margin.x + 0.05 && top >= margin.y - 0.05 && bottom <= heightMm - margin.y + 0.05
+// Whether two boxes have less than `space` between them. Boxes that just touch are rounded.
+function near(one, other, space) {
+  const apart = (at, side) => Math.max(other[at] - one[at] - one[side], one[at] - other[at] - other[side])
+  return Math.max(apart('x', 'w'), apart('y', 'h')) < space - 0.05
+}
+
+/** Where something is black. The box of a text may be larger than what is in it, and a QR code is square. */
+function inkOf(part) {
+  const { kind, x, y, w, h, rotate } = part
+  if (kind === 'qrcode') {
+    const side = Math.min(w, h)
+    return { x: x + (w - side) / 2, y: y + (h - side) / 2, w: side, h: side }
+  }
+  if (kind !== 'text' || !part.fitted.lines.length) return { x, y, w, h }
+  const { width, size, lines, x: anchor } = part.fitted
+  const left = part.align === 'center' ? anchor - width / 2 : part.align === 'right' ? anchor - width : 0
+  const top = lines[0].y - size * 0.75
+  const bottom = lines.at(-1).y + size * 0.22
+  const ink = { w: width, h: bottom - top }
+  // Turned clockwise with its box
+  if (rotate === 90) return { x: x + w - bottom, y: y + left, w: ink.h, h: ink.w }
+  if (rotate === 180) return { x: x + w - left - width, y: y + h - bottom, ...ink }
+  if (rotate === 270) return { x: x + top, y: y + h - left - width, w: ink.h, h: ink.w }
+  return { x: x + left, y: y + top, ...ink }
 }

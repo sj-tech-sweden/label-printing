@@ -90,6 +90,17 @@ function turn({ rotate, x, y, w, h }) {
   }[((rotate % 360) + 360) % 360] ?? turn({ rotate: 0, x, y, w, h })
 }
 
+// The printer only has black. Grey edges of letters would be printed as scattered dots, so each dot is made black or white.
+function sharpen(ctx, { x, y, w, h }) {
+  const [left, top] = [Math.max(0, x - 2), Math.max(0, y - 2)]
+  const [width, height] = [Math.min(ctx.canvas.width, x + w + 2) - left, Math.min(ctx.canvas.height, y + h + 2) - top]
+  if (width < 1 || height < 1) return
+  const image = ctx.getImageData(left, top, width, height)
+  const { data } = image
+  for (let at = 0; at < data.length; at += 4) data[at] = data[at + 1] = data[at + 2] = data[at + 1] < 128 ? 0 : 255
+  ctx.putImageData(image, left, top)
+}
+
 /** Draws a page of `labelPages` in `area` of a canvas, which has the same shape. */
 export async function drawPage(ctx, page, area) {
   const scale = area.width / page.widthMm
@@ -111,6 +122,7 @@ export async function drawPage(ctx, page, area) {
       ctx.textAlign = part.align
       ctx.textBaseline = 'alphabetic'
       for (const line of lines) ctx.fillText(line.text, x * scale, line.y * scale)
+      sharpen(ctx, box)
     }
     ctx.restore()
   }
