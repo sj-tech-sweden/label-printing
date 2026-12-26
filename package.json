@@ -1,6 +1,6 @@
 {
   "name": "@sj-tech-sweden/label-printing",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Label printing for Stockwire Rental and Stagewire: Brother label printers over USB, and any other printer",
   "license": "MIT",
   "type": "module",
