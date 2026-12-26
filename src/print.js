@@ -179,8 +179,9 @@ export async function printOnPaper({ design, items, content, sheet, title = '', 
 /** The page that `printOnPaper` prints. */
 export function pageHtml({ design, items, content, sheet, title = '', copies = 1, skip = 0 }) {
   const grid = sheet?.mode === 'grid' ? sheet : null
+  const pictures = new Map()
   const labels = isInMm(design)
-    ? repeated(pagesOf(design, items, content), copies).map((page) => ({ page, html: pageInHtml(page, grid) }))
+    ? repeated(pagesOf(design, items, content), copies).map((page) => ({ page, html: onlyOnce(pageInHtml(page, grid), pictures) }))
     : repeated(items, copies).map((item) => ({ page: design, html: labelHtml(design, item, content, grid?.labelW, grid?.labelH) }))
   const perPage = grid ? grid.cols * grid.rows : 1
   if (grid && labels.length) labels.unshift(...Array.from({ length: skip % perPage }, () => ({ page: design, html: '<div></div>' })))
@@ -195,6 +196,7 @@ export function pageHtml({ design, items, content, sheet, title = '', copies = 1
     const at = sizes.indexOf(size)
     sections.push(`<section${at ? ` class="s${at}"` : ''}>${inside.join('')}</section>`)
   }
+  const shared = pictures.size ? `<svg class="shared" width="0" height="0"><defs>${[...pictures].map(([image, id]) => image.replace('<image', `<image id="${id}"`)).join('')}</defs></svg>` : ''
   if (!sizes.length) sizes.push(`${design.widthMm}mm ${design.heightMm}mm`)
   const sizeCss = sizes.map((size, at) => {
     const [width, height] = size.split(' ')
@@ -213,17 +215,25 @@ ${gridCss}
 .label{position:relative;overflow:hidden}
 .label>*{position:absolute;overflow:hidden}
 .label svg{display:block}
+.shared{position:absolute}
 .qr,.whole{display:flex;align-items:center;justify-content:center}
 @media screen{section{outline:1px dashed #cbd5e1;margin:6mm auto}}
-</style></head><body>${sections.join('')}</body></html>`
+</style></head><body>${shared}${sections.join('')}</body></html>`
 }
+
+// A picture that is in the design would make the page of many labels very large, so it is there once.
+const onlyOnce = (html, pictures) =>
+  html.replace(/<image href="data:[^>]*>/g, (image) => {
+    if (!pictures.has(image)) pictures.set(image, `picture-${pictures.size}`)
+    return `<use href="#${pictures.get(image)}"/>`
+  })
 
 // On a sheet a label keeps its size, unless it is too large for its place.
 function pageInHtml(page, grid) {
   const scale = grid ? Math.min(1, grid.labelW / page.widthMm, grid.labelH / page.heightMm) : 1
   const image = pageSvg(page, { width: `${page.widthMm * scale}mm`, height: `${page.heightMm * scale}mm` })
   // `document.images` has no images from an SVG, and printing waits for those.
-  const logos = page.parts.filter((part) => part.src).map((part) => `<img src="${escapeHtml(part.src)}" alt="" style="display:none">`)
+  const logos = page.parts.filter((part) => part.src && !part.src.startsWith('data:')).map((part) => `<img src="${escapeHtml(part.src)}" alt="" style="display:none">`)
   const [width, height] = grid ? [grid.labelW, grid.labelH] : [page.widthMm, page.heightMm]
   return `<div class="whole" style="width:${width}mm;height:${height}mm">${image}${logos.join('')}</div>`
 }

@@ -197,6 +197,61 @@ describe('line breaks', () => {
   })
 })
 
+describe('boxes, white letters and pictures', () => {
+  const dot = 'data:image/png;base64,AAAA'
+  const codes = (elements) => checkLabels(pages({ elements }), { x: 1, y: 1 }).map(({ code }) => code)
+
+  test('get what is missing, and a picture is never loaded from somewhere else', () => {
+    expect(createElement({ kind: 'box' })).toMatchObject({ w: 40, h: 15, stroke: 0.5, fill: false, radius: 0 })
+    expect(createElement({ kind: 'picture', src: dot, photo: true })).toMatchObject({ src: dot, photo: true })
+    expect(createElement({ kind: 'picture', src: 'https://example.com/a.png' }).src).toBe('')
+    expect(pages({ elements: [{ kind: 'picture' }] })[0].parts).toEqual([])
+  })
+
+  test('are drawn', () => {
+    const [page] = pages({ elements: [{ kind: 'box', x: 1, y: 2, w: 20, h: 10, stroke: 1, radius: 2 }, { kind: 'box', fill: true, radius: 2 }, { kind: 'text', text: 'A', invert: true, w: 30, h: 6 }, { kind: 'picture', src: dot }] })
+    const svg = pageSvg(page)
+    expect(svg).toContain('<rect x="0.5" y="0.5" width="19" height="9" rx="1.5" fill="none" stroke="#000" stroke-width="1"/>')
+    expect(svg).toContain('<rect width="40" height="15" rx="2"/>')
+    expect(svg).toContain('<rect width="30" height="6"/><g font-size="4" fill="#fff"')
+    expect(svg).toContain(`<image href="${dot}" width="20" height="20"/>`)
+    expect(pageSvg(page, { asPrinted: true })).toMatch(/<filter id="label-sharp".*<image [^>]*filter="url\(#label-sharp\)"/)
+  })
+
+  test('a frame may be around a code and a text, but nothing black may be behind them', () => {
+    const box = { kind: 'box', x: 5, y: 3, w: 50, h: 22 }
+    const code = { kind: 'qrcode', text: 'A', x: 8, y: 5, w: 18, h: 18 }
+    const text = { kind: 'text', text: 'Name', x: 30, y: 8, w: 20, h: 6 }
+    expect(codes([box, code, text])).toEqual([])
+    expect(codes([{ ...box, stroke: 4 }, code])).toEqual(['close-code'])
+    expect(codes([{ ...box, fill: true }, code, text])).toEqual(['close-code', 'hidden'])
+    expect(codes([{ ...box, fill: true }, { ...text, invert: true }])).toEqual([])
+    expect(codes([{ ...text, invert: true }, { ...box, fill: true }])).toEqual(['hidden'])
+  })
+
+  test('a black area may go over the edge of what is printed, but not a frame', () => {
+    const box = { kind: 'box', x: 0, y: 0, w: 62, h: 8 }
+    expect(codes([{ ...box, fill: true }])).toEqual([])
+    expect(codes([box])).toEqual(['outside'])
+  })
+
+  test('a frame around a label that grows becomes as long as the label', () => {
+    const strip = (name) =>
+      pages({ widthMm: 20, heightMm: 12, grow: 'width', elements: [{ id: 'box', kind: 'box', x: 1, y: 1, w: 18, h: 10 }, { kind: 'text', text: '{name}', x: 3, y: 3, w: 90, h: 6 }] }, { name })[0]
+    const long = strip('A name that is longer than the label')
+    expect(long.widthMm).toBeGreaterThan(60)
+    expect(long.parts[0].w).toBeCloseTo(long.widthMm - 2)
+    expect(long.widthMm).toBeCloseTo(3 + long.parts[1].fitted.width + 3, 0)
+    expect(strip('A')).toMatchObject({ widthMm: 20, parts: [{ w: 18 }, {}] })
+  })
+
+  test('a picture is only once in a page of many labels', () => {
+    const html = pageHtml({ design: createDesign({ elements: [{ kind: 'picture', src: dot }] }), items: [1, 2, 3], content })
+    expect(html.split(dot)).toHaveLength(2)
+    expect(html.match(/<use href="#picture-0"\/>/g)).toHaveLength(3)
+  })
+})
+
 describe('more problems', () => {
   const codes = (elements, values = {}, margin) =>
     checkLabels(labelPages(createDesign({ elements }), values, { value: ({ source }, item) => item[source] }), margin).map(({ code }) => code)

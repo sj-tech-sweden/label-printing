@@ -65,10 +65,12 @@ that stops before the next label. `printOnPaper` takes `skip`, how many labels a
 
 | Kind | What it has |
 | --- | --- |
-| `text` | `text`, where `{key}` is a field. `size` in mm, `bold`, `align`, `valign`, `fit` (shrink a long text), `lines` (the most it may have). A line break in the text begins a line, which is left out when its fields have no value |
+| `text` | `text`, where `{key}` is a field. `size` in mm, `bold`, `align`, `valign`, `fit` (shrink a long text), `lines` (the most it may have), `invert` (white on black). A line break in the text begins a line, which is left out when its fields have no value |
 | `barcode` (CODE128), `qrcode` | `text`, as above |
 | `logo` | `source` |
-| `line` | A black box: a thin one is a line |
+| `picture` | `src`, the picture itself as `data:image/…`, so it needs no server. It is made black and white, or with `photo` its shades are printed as small dots |
+| `line` | A black area: a thin one is a line |
+| `box` | A frame that is `stroke` mm thick, or black with `fill`. `radius` makes its corners round. On a label that grows, a box that goes to its end grows with it |
 | `repeat` | `elements`, once for each item that `content.items` gives. The next one goes `w` mm to the right, or `h` mm down with `direction: 'down'`. `line` draws lines around them. What it is repeated for is in `source`, and `onlyUsed` is for the app |
 
 - A field without a value takes the separator beside it along: `{tag} · {place}` without a place is only the tag.
@@ -82,7 +84,7 @@ To start from something, and for labels of another size:
 
 | Function | What it does |
 | --- | --- |
-| `readyDesigns({ title, code, link, details, more, owner, contact, logo })` | Thirteen designs as `{ key, design }`: `standard`, `qr`, `barcode`, `text`, `owner`, `large`, `largeBarcode`, `sign`, `upright`, `small`, `long`, `strip` and `flag` (around a cable). Each has a QR code or a barcode, or only text. The app gives the texts, such as `title: '{name}'` and `code: '{tag}'`, and a name for each key |
+| `readyDesigns({ title, code, link, details, more, owner, contact, logo })` | Fifteen designs as `{ key, design }`: `standard`, `qr`, `barcode`, `text`, `owner`, `large`, `largeBarcode`, `sign`, `upright`, `banner`, `framed`, `small`, `long`, `strip` and `flag` (around a cable). Each has a QR code or a barcode, or only text. The app gives the texts, such as `title: '{name}'` and `code: '{tag}'`, and a name for each key |
 | `fitDesign(design, { widthMm, heightMm, grow }, lengthMm)` | The design on a label of another size. It is scaled, or its parts are placed anew when the shape is very different. `lengthMm` is how long a design that grows is now |
 
 For an editor or a preview:
@@ -90,8 +92,8 @@ For an editor or a preview:
 | Function | What it does |
 | --- | --- |
 | `labelPages(design, item, content)` | The labels of one item: `{ widthMm, heightMm, parts }` |
-| `pageSvg(page, { width, height, skipBad })` | One of them as an SVG image, the same as it is printed |
-| `checkLabels(pages, margin)` | What to look out for: `{ id, code, value }` with the code `bad-barcode`, `bad-qrcode`, `small-code`, `close-code` (something is on top of it), `no-value` (it is left out), `text-cut` or `outside` |
+| `pageSvg(page, { width, height, skipBad, asPrinted })` | One of them as an SVG image, the same as it is printed. With `asPrinted`, pictures have no colours, as on a label printer |
+| `checkLabels(pages, margin)` | What to look out for: `{ id, code, value }` with the code `bad-barcode`, `bad-qrcode`, `small-code`, `close-code` (something is on top of it), `no-value` (it is left out), `hidden` (black on black), `text-cut` or `outside` |
 | `checkItems(design, items, content, margin)` | The same for many items, before they are printed. `items` says which ones each problem is about |
 | `fieldsIn(text)` | The keys of the fields in a text |
 | `labelRolls()` | The rolls of the Brother QL printers |

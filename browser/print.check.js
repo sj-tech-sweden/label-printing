@@ -275,3 +275,55 @@ test('the edges of letters are clean', async ({ page }) => {
   })
   expect(new Set(edges).size).toBe(1)
 })
+
+test('frames, white letters and pictures come out as they should', async ({ page, context }) => {
+  await context.addInitScript(() => (window.print = () => {}))
+  await open(page, { widthMm: 62, lengthMm: 29 })
+  await page.getByRole('button', { name: 'Connect' }).click()
+  await expect(log(page)).toContainText('QL-560')
+  const print = (kind) =>
+    page.evaluate(async (kind) => {
+      // The left half is light grey, the right half dark grey
+      const canvas = Object.assign(document.createElement('canvas'), { width: 100, height: 100 })
+      const ctx = canvas.getContext('2d')
+      for (const [x, shade] of [[0, '#c0c0c0'], [50, '#404040']]) Object.assign(ctx, { fillStyle: shade }).fillRect(x, 0, 50, 100)
+      const { createDesign, printDesign, printOnPaper } = window.labels
+      const src = canvas.toDataURL()
+      const design = createDesign({
+        elements: [
+          { kind: 'box', x: 4, y: 4, w: 20, h: 20, stroke: 1, radius: 3 },
+          { kind: 'text', text: 'X', x: 26, y: 4, w: 14, h: 8, size: 8, align: 'center', invert: true },
+          { kind: 'picture', src, x: 42, y: 4, w: 8, h: 8 },
+          { kind: 'picture', src, x: 51, y: 4, w: 8, h: 8, photo: true },
+        ],
+      })
+      return { usb: printDesign, paper: printOnPaper }[kind]({ design, items: [1, 2], content: {} })
+    }, kind)
+  await print('usb')
+  const [rows] = await sentLabels(page)
+  const share = (x, y, w, h) => blackShare(rows, ...[x * 11.811 - 18, y * 11.811 - 36, (x + w) * 11.811 - 18, (y + h) * 11.811 - 36].map(Math.round))
+  expect(share(10, 4.2, 5, 0.6)).toBe(1)
+  expect(share(6, 6, 16, 16)).toBe(0)
+  expect(share(4, 4, 0.5, 0.5)).toBe(0) // the round corner
+  expect(share(26.2, 4.2, 3, 7)).toBe(1)
+  expect(share(30, 5, 6, 6)).toBeGreaterThan(0.4)
+  expect(share(30, 5, 6, 6)).toBeLessThan(0.9)
+  expect([share(42.3, 4.3, 3, 7), share(46.5, 4.3, 3, 7)]).toEqual([0, 1])
+  expect(share(51.3, 4.3, 3, 7)).toBeGreaterThan(0.1)
+  expect(share(51.3, 4.3, 3, 7)).toBeLessThan(0.5)
+
+  const [popup] = await Promise.all([page.waitForEvent('popup'), print('paper')])
+  await expect(popup.locator('section')).toHaveCount(2)
+  const box = await popup.locator('section').nth(1).boundingBox()
+  const seen = await popup.screenshot({ clip: { x: box.x + (46.5 * 96) / 25.4, y: box.y + (6 * 96) / 25.4, width: 8, height: 8 } })
+  const colour = await page.evaluate(async (src) => {
+    const image = Object.assign(new Image(), { src })
+    await image.decode()
+    const ctx = document.createElement('canvas').getContext('2d')
+    ctx.drawImage(image, 0, 0)
+    return ctx.getImageData(4, 4, 1, 1).data[0]
+  }, `data:image/png;base64,${seen.toString('base64')}`)
+  expect(Math.abs(colour - 0x40)).toBeLessThan(6)
+  const pdf = (await popup.pdf({ preferCSSPageSize: true })).toString('latin1')
+  expect(pdf.match(/\/Type \/Page\b(?!s)/g)).toHaveLength(2)
+})

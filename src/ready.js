@@ -63,6 +63,21 @@ export function readyDesigns({ title, code, link = code, details = '', more = ''
       heightMm: 100,
       elements: [...picture(16, 4, 30, 10), text(title, 3, 16, 56, 15, 6.5, { ...bold, align: 'center', lines: 2 }), qrcode(link, 11, 32, 40), text(code, 3, 74, 56, 9, 8, { ...bold, align: 'center' }), text(details, 3, 84, 56, 5, 4, { align: 'center' })],
     },
+    // The name stands out: white on black
+    banner: { widthMm: 62, heightMm: 29, elements: [text(title, 27, 3.5, 32, 11, 4.8, { ...bold, lines: 2, align: 'center', invert: true }), text(code, 27, 15, 32, 5.5, 4.8, bold), text(details, 27, 21.5, 32, 4, 3), qrcode(link, 3, 3.5, 22)] },
+    framed: {
+      widthMm: 100,
+      heightMm: 62,
+      elements: [
+        { kind: 'box', x: 3, y: 3, w: 94, h: 56, stroke: 1, radius: 3 },
+        text(title, 7, 6, 86, 20, 9, { ...bold, align: 'center', lines: 2 }),
+        { kind: 'line', x: 3, y: 28, w: 94, h: 0.5 },
+        text(code, 7, 31, 54, 10, 9, bold),
+        text(details, 7, 43, 54, 5, 4),
+        text(more, 7, 49, 54, 5, 4),
+        qrcode(link, 66, 30.5, 26),
+      ],
+    },
     // Small things
     small: { widthMm: 24, heightMm: 24, elements: [qrcode(link, 4.5, 2.5, 15), text(code, 3, 18, 18, 3.5, 3, { ...bold, align: 'center' })] },
     // As long as they need to be

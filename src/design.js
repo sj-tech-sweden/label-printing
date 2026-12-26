@@ -24,7 +24,7 @@ import { continuousMedia, layOut, mediaForSize } from './media.js'
  *
  * @typedef {object} MmElement An element of a design in mm
  * @property {string} id
- * @property {'text'|'barcode'|'qrcode'|'logo'|'line'|'repeat'} kind
+ * @property {'text'|'barcode'|'qrcode'|'logo'|'picture'|'line'|'box'|'repeat'} kind
  * @property {number} x
  * @property {number} y
  * @property {number} w
@@ -37,6 +37,12 @@ import { continuousMedia, layOut, mediaForSize } from './media.js'
  * @property {'top'|'middle'|'bottom'} [valign]
  * @property {boolean} [fit] Shrink a long text
  * @property {number} [lines] The most lines a text may have. It always has those that begin with a line break.
+ * @property {boolean} [invert] White letters on black, which fills the box of the text
+ * @property {string} [src] A `picture`, as `data:image/…`: the design holds the picture itself
+ * @property {boolean} [photo] Print the shades of a picture as small dots. Without it, it is only black and white.
+ * @property {number} [stroke] How thick the frame of a `box` is
+ * @property {boolean} [fill] A `box` that is all black
+ * @property {number} [radius] How round the corners of a `box` are
  * @property {string} [source] Which logo, or what a repeating part is repeated for. The app decides what it means.
  * @property {'right'|'down'} [direction] Where the next repeated part goes
  * @property {boolean} [line] Lines around the repeated parts
@@ -124,13 +130,15 @@ export function normalizeElement(partial = {}) {
 
 const newId = () => `el-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`
 
-const TEXT = { text: '', size: 4, bold: false, align: 'left', valign: 'middle', fit: true, lines: 1 }
+const TEXT = { text: '', size: 4, bold: false, align: 'left', valign: 'middle', fit: true, lines: 1, invert: false }
 const NEW = {
   text: { w: 30, h: 6, ...TEXT },
   barcode: { w: 40, h: 10, text: '' },
   qrcode: { w: 15, h: 15, text: '' },
   logo: { w: 15, h: 8, source: '' },
+  picture: { w: 20, h: 20, src: '', photo: false },
   line: { w: 30, h: 0.3 },
+  box: { w: 40, h: 15, stroke: 0.5, fill: false, radius: 0 },
   repeat: { w: 20, h: 20, source: '', direction: 'right', line: true, onlyUsed: false, elements: [] },
 }
 
@@ -145,6 +153,8 @@ export function createElement(partial) {
     else if (typeof value === typeof standard) element[key] = value
   }
   element.kind = kind
+  // Nothing is loaded from somewhere else.
+  if (kind === 'picture' && !/^data:image\//.test(element.src)) element.src = ''
   return element
 }
 

@@ -10,6 +10,8 @@ const EPSILON = 0.001
 // Thinner bars than two dots at 300 dpi, and smaller squares than three, are hard to scan.
 const THINNEST_BAR_MM = 0.169
 const SMALLEST_SQUARE_MM = 0.25
+// White letters have some black before and after them, for their size.
+const BLACK_BESIDE = 0.25
 
 /**
  * One label. All sizes are in mm.
@@ -58,8 +60,16 @@ export function labelPages(design, item, content) {
 const directionOf = (element) => (element.direction === 'down' ? { at: 'y', side: 'h' } : { at: 'x', side: 'w' })
 
 // The end of a label that grows has as much space as its start.
-const marginOf = (design, at) =>
-  design.elements.length ? Math.max(0, Math.min(...design.elements.map((element) => element[at]))) : 0
+const marginOf = (design, at) => {
+  const elements = design.elements.filter((element) => !follows(design, element))
+  return elements.length ? Math.max(0, Math.min(...elements.map((element) => element[at]))) : 0
+}
+
+/** A box that goes to the end of a label that grows, such as a frame around all of it, becomes longer with it. */
+function follows(design, { kind, x, y, w, h }) {
+  if (kind !== 'box' || !design.grow) return false
+  return design.grow === 'width' ? x + w >= design.widthMm - Math.max(x, 0) - EPSILON : y + h >= design.heightMm - Math.max(y, 0) - EPSILON
+}
 
 function onePage(design, item, content, repeats, [at, side]) {
   const parts = []
@@ -79,14 +89,20 @@ function onePage(design, item, content, repeats, [at, side]) {
     const part = partOf(moved, item, content, undefined, empty)
     if (!part) continue
     parts.push(part)
+    if (follows(design, element)) continue
     // A label is only as long as its text needs, also when there is room for a longer one.
     const shrinks = part.kind === 'text' && at === 'x' && !part.rotate && part.align === 'left'
-    end = Math.max(end, moved[at] + (shrinks ? part.fitted.width : moved[side]))
+    end = Math.max(end, moved[at] + (shrinks ? part.fitted.width + (part.invert ? 2 * part.fitted.x : 0) : moved[side]))
   }
   const page = { widthMm: design.widthMm, heightMm: design.heightMm, parts, empty }
   if (design.grow) {
     const key = at === 'x' ? 'widthMm' : 'heightMm'
     page[key] = Math.min(LONGEST_MM, Math.max(design[key], Math.ceil((end + marginOf(design, at)) * 10 - EPSILON) / 10))
+    for (const element of design.elements) {
+      if (!follows(design, element)) continue
+      const part = parts.find((each) => each.id === element.id)
+      part[side] = Math.max(0.1, part[side] + page[key] - design[key])
+    }
   }
   return page
 }
@@ -115,6 +131,8 @@ function partOf(element, item, content, parent, empty) {
   const { id, kind, x, y, w, h, rotate = 0 } = element
   const part = { id, kind, x, y, w, h, rotate }
   if (kind === 'line') return part
+  if (kind === 'box') return { ...part, stroke: element.stroke, fill: element.fill, radius: element.radius }
+  if (kind === 'picture') return element.src ? { ...part, src: element.src, photo: element.photo } : null
   if (kind === 'logo') {
     const src = content.logo?.(element, item, parent)
     return src ? { ...part, src } : null
@@ -126,8 +144,11 @@ function partOf(element, item, content, parent, empty) {
   }
   if (kind !== 'text') return { ...part, value }
   const [width, height] = rotate % 180 ? [h, w] : [w, h]
-  const { bold = false, align = 'left' } = element
-  return { ...part, value, bold, align, fitted: fitText(value, element, width, height) }
+  const { bold = false, align = 'left', invert = false } = element
+  if (!invert) return { ...part, value, bold, align, fitted: fitText(value, element, width, height) }
+  const beside = Math.min(element.size * BLACK_BESIDE, width / 10)
+  const fitted = fitText(value, element, width - 2 * beside, height)
+  return { ...part, value, bold, align, invert, fitted: { ...fitted, x: fitted.x + beside } }
 }
 
 /**
@@ -137,6 +158,7 @@ function partOf(element, item, content, parent, empty) {
  * - `small-code`: the bars or squares are too small to scan
  * - `close-code`: something is on top of a code, or so close that it is hard to scan
  * - `no-value`: a code is left out, because there is no value for it
+ * - `hidden`: it can't be seen, because it is black on black or under something black
  * - `text-cut`: the text is too long for its box
  * - `outside`: it is not whole on the label, or is where a label printer can't print
  */
@@ -150,11 +172,12 @@ export function checkLabels(pages, margin = { x: 0, y: 0 }) {
     for (const id of empty) report({ id }, 'no-value')
     for (const part of parts) {
       const { kind, w, h } = part
-      const box = inkOf(part)
+      const box = lettersOf(part)
       const over = (from, length, all, edge) => from < edge - 0.05 || from + length > all - edge + 0.05
-      // Lines may go all the way to the edge.
-      if (kind !== 'line' && (over(box.x, box.w, widthMm, margin.x) || over(box.y, box.h, heightMm, margin.y))) report(part, 'outside')
+      // Lines and black areas may go all the way to the edge.
+      if (kind !== 'line' && !part.fill && (over(box.x, box.w, widthMm, margin.x) || over(box.y, box.h, heightMm, margin.y))) report(part, 'outside')
       if (part.fitted?.cut) report(part, 'text-cut')
+      if (isHidden(part, parts)) report(part, 'hidden')
       if (kind === 'barcode') {
         try {
           if ((part.rotate % 180 ? h : w) / barcodeModules(part.value) < THINNEST_BAR_MM) report(part, 'small-code')
@@ -171,7 +194,7 @@ export function checkLabels(pages, margin = { x: 0, y: 0 }) {
           report(part, 'bad-qrcode')
         }
       }
-      if (['barcode', 'qrcode'].includes(kind) && parts.some((other) => other !== part && near(inkOf(part), inkOf(other), space / 2))) report(part, 'close-code')
+      if (['barcode', 'qrcode'].includes(kind) && parts.some((other) => other !== part && inksOf(other).some((ink) => near(box, ink, space / 2)))) report(part, 'close-code')
     }
   }
   return [...found.values()]
@@ -183,8 +206,30 @@ function near(one, other, space) {
   return Math.max(apart('x', 'w'), apart('y', 'h')) < space - 0.05
 }
 
-/** Where something is black. The box of a text may be larger than what is in it, and a QR code is square. */
-function inkOf(part) {
+const isBlack = (part) => (part.kind === 'box' ? part.fill : Boolean(part.invert))
+
+// Black on black, or under something black. A code says `close-code` instead.
+function isHidden(part, parts) {
+  if (!['text', 'logo', 'picture'].includes(part.kind)) return false
+  // White letters are only hidden by what comes after them, and so is a picture, which has its own white.
+  const from = part.invert || part.kind === 'picture' ? parts.indexOf(part) + 1 : 0
+  return parts.slice(from).some((other) => other !== part && isBlack(other) && near(lettersOf(part), other, 0))
+}
+
+/** Where something is black, as boxes. A frame is empty inside. */
+function inksOf(part) {
+  const { x, y, w, h, stroke } = part
+  if (part.kind !== 'box' || part.fill) return [part.invert ? part : lettersOf(part)]
+  return [
+    { x, y, w, h: stroke },
+    { x, y: y + h - stroke, w, h: stroke },
+    { x, y, w: stroke, h },
+    { x: x + w - stroke, y, w: stroke, h },
+  ]
+}
+
+/** Where something is in its box. The box of a text may be larger than what is in it, and a QR code is square. */
+function lettersOf(part) {
   const { kind, x, y, w, h, rotate } = part
   if (kind === 'qrcode') {
     const side = Math.min(w, h)
@@ -192,7 +237,7 @@ function inkOf(part) {
   }
   if (kind !== 'text' || !part.fitted.lines.length) return { x, y, w, h }
   const { width, size, lines, x: anchor } = part.fitted
-  const left = part.align === 'center' ? anchor - width / 2 : part.align === 'right' ? anchor - width : 0
+  const left = part.align === 'center' ? anchor - width / 2 : part.align === 'right' ? anchor - width : anchor
   const top = lines[0].y - size * 0.75
   const bottom = lines.at(-1).y + size * 0.22
   const ink = { w: width, h: bottom - top }
