@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.2.0](https://github.com/sj-tech-sweden/label-printing/compare/v0.1.0...v0.2.0) (2026-12-26)
+
+
+### Features
+
+* add designs in mm, with fields in texts, repeated parts and labels that grow ([c7fa75f](https://github.com/sj-tech-sweden/label-printing/commit/c7fa75f245d1161464214d286393d2fe13dc7851))
+* add designs in mm, with fields in texts, repeated parts and labels that grow ([78e549e](https://github.com/sj-tech-sweden/label-printing/commit/78e549e12a34c2b8477ba8ff3a9536ae9e7e9373))
+* **design:** fit a design to another label, and add ready-made designs ([eb5ad9a](https://github.com/sj-tech-sweden/label-printing/commit/eb5ad9aa4d725a9235a0eda2edc302f0053d7d9e))
+* **design:** give each ready-made design one code ([cfcfeb2](https://github.com/sj-tech-sweden/label-printing/commit/cfcfeb2008d31ec474d60542ceae1d9b067ff4f4))
+
 ## 0.1.0 (2026-12-26)
 
 
