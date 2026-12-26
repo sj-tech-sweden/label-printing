@@ -11,7 +11,9 @@ export {
   normalizeElement,
   unprintableMm,
 } from './design.js'
+export { fitDesign } from './fit.js'
 export { checkLabels, isInMm, labelPages } from './layout.js'
+export { readyDesigns } from './ready.js'
 export { pageSvg } from './render.js'
 export { fieldsIn } from './text.js'
 export { barcodeSvg, qrSvg } from './codes.js'

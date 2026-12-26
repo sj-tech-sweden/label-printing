@@ -75,6 +75,13 @@ await printOnPaper({ ...job, title: 'Labels' }) // on any printer. `sheet` puts 
 - What doesn't fit on a label, or on 1 metre, goes on the next one, with everything around the repeated part.
 - On a label printer a design keeps its true size. `unprintableMm(design)` is how much the printer leaves white at the edges.
 
+To start from something, and for labels of another size:
+
+| Function | What it does |
+| --- | --- |
+| `readyDesigns({ title, code, link, details, more, owner, contact, logo })` | Twelve designs as `{ key, design }`: `standard`, `qr`, `barcode`, `text`, `owner`, `large`, `sign`, `upright`, `small`, `long`, `strip` and `flag` (around a cable). The app gives the texts, such as `title: '{name}'` and `code: '{tag}'`, and a name for each key |
+| `fitDesign(design, { widthMm, heightMm, grow }, lengthMm)` | The design on a label of another size. It is scaled, or its parts are placed anew when the shape is very different. `lengthMm` is how long a design that grows is now |
+
 For an editor or a preview:
 
 | Function | What it does |

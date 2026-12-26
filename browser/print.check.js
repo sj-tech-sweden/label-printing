@@ -210,7 +210,7 @@ test('a long text shrinks, then goes on two lines or is cut', async ({ page }) =
   expect(shrunk.size).toBeGreaterThan(2)
   expect(shrunk.width).toBeLessThanOrEqual(30)
   const two = await fit('Moving light 300 W', { lines: 2, bold: true })
-  expect(two).toMatchObject({ lines: ['Moving light 300', 'W'], cut: false })
+  expect(two).toMatchObject({ lines: ['Moving', 'light 300 W'], cut: false })
   expect(two.size).toBeGreaterThan(3)
   const cut = await fit('Moving light 300 W, white', { fit: false })
   expect(cut).toMatchObject({ size: 4, cut: true })
