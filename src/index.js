@@ -11,6 +11,7 @@ export {
   normalizeElement,
   unprintableMm,
 } from './design.js'
+export { checkItems } from './check.js'
 export { fitDesign } from './fit.js'
 export { checkLabels, isInMm, labelPages } from './layout.js'
 export { readyDesigns } from './ready.js'

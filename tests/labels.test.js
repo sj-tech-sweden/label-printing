@@ -1,6 +1,6 @@
 import { DEVICES, MEDIA } from '@thermal-label/brother-ql-core'
 import { describe, expect, test } from 'vitest'
-import { PRESETS, barcodeSvg, designSize, getPreset, normalizeElement, pageHtml, qrSvg } from '../src/index.js'
+import { PRESETS, barcodeSvg, createDesign, designSize, getPreset, normalizeElement, pageHtml, qrSvg } from '../src/index.js'
 import { drawBarcode } from '../src/codes.js'
 import { continuousMedia, layOut, mediaForSize } from '../src/media.js'
 
@@ -126,4 +126,16 @@ describe('the page for any printer', () => {
     expect(html).toContain('size:210mm 297mm')
     expect(html).toContain('width:63.5mm;height:33.9mm')
   })
+})
+
+test('the labels of a sheet are in the middle of the paper, and the first can be left out', () => {
+  for (const { cols, rows, labelW, labelH, gapX, marginX, marginY } of Object.values(PRESETS).filter(({ mode }) => mode === 'grid')) {
+    expect(2 * marginX + cols * labelW + (cols - 1) * gapX).toBeCloseTo(210, 1)
+    expect(2 * marginY + rows * labelH).toBeCloseTo(297, 1)
+  }
+  const design = createDesign({ widthMm: 63.5, heightMm: 33.9, elements: [{ kind: 'text', text: 'A' }] })
+  const html = pageHtml({ design, items: [1], content: {}, sheet: PRESETS['a4-3x8'], copies: 3, skip: 22 })
+  expect(html.match(/<div><\/div>/g)).toHaveLength(22)
+  expect(html.match(/class="whole"/g)).toHaveLength(3)
+  expect(html.match(/<section/g)).toHaveLength(2)
 })

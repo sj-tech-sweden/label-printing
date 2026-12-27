@@ -12,9 +12,19 @@ const ONLY_SEPARATOR = /^[\s·•|,;:/–—-]+$/
 /** The keys of the fields in a text: `{name} · {place}` has `name` and `place`. */
 export const fieldsIn = (text) => [...String(text ?? '').matchAll(/\{([^{}]+)\}/g)].map((match) => match[1])
 
-/** Puts values in a text. A field without a value takes the separator beside it along. */
+/** Puts values in a text. A field without a value takes the separator beside it along, or the line that it is alone on. */
 export function fillIn(text, valueOf) {
-  const parts = String(text ?? '')
+  return String(text ?? '')
+    .split('\n')
+    .map((line) => ({ line, filled: fillInLine(line, valueOf) }))
+    .filter(({ line, filled }) => filled || !fieldsIn(line).length)
+    .map(({ filled }) => filled)
+    .join('\n')
+    .trim()
+}
+
+function fillInLine(line, valueOf) {
+  const parts = line
     .split(/(\{[^{}]+\})/)
     .filter(Boolean)
     .map((part) => {
@@ -45,7 +55,7 @@ export function textWidth(text, size, bold) {
 }
 
 /** The lines of a text when no line may be wider than `width`, as far as it can be split between words. */
-function greedy(text, size, bold, width, most) {
+function greedyLine(text, size, bold, width, most) {
   const lines = ['']
   for (const word of text.split(' ')) {
     const longer = `${lines.at(-1)} ${word}`.trim()
@@ -56,15 +66,26 @@ function greedy(text, size, bold, width, most) {
 }
 
 /** The same number of lines, but as equally long as possible: no single letter is left for the last one. */
-function wrap(text, size, bold, width, most) {
-  let lines = greedy(text, size, bold, width, most)
+function wrapLine(text, size, bold, width, most) {
+  let lines = greedyLine(text, size, bold, width, most)
   const widest = (each) => Math.max(...each.map((line) => textWidth(line, size, bold)))
   if (lines.length < 2 || widest(lines) > width) return lines
   for (;;) {
-    const narrower = greedy(text, size, bold, widest(lines) - 0.001, most)
+    const narrower = greedyLine(text, size, bold, widest(lines) - 0.001, most)
     if (narrower.length > lines.length || widest(narrower) >= widest(lines)) return lines
     lines = narrower
   }
+}
+
+/** A line that the user began stays one. Each is split further as long as there may be more lines. */
+function wrap(text, size, bold, width, most) {
+  const own = text.split('\n')
+  const lines = []
+  own.forEach((line, index) => {
+    const left = most - lines.length - (own.length - index - 1)
+    lines.push(...wrapLine(line, size, bold, width, Math.max(1, left)))
+  })
+  return lines
 }
 
 function cutLine(line, size, bold, width) {

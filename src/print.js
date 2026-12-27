@@ -1,7 +1,8 @@
-// Prints labels.
+// Prints labels. Each is made into what is sent right away: the pictures of many labels don't fit in the memory.
+import { encodeLabel } from './encode.js'
 import { isInMm, labelPages } from './layout.js'
 import { continuousMedia, describeMedia, layOut, mediaForSize, trueSize } from './media.js'
-import { openPrinter, sendCanvases } from './printer.js'
+import { openPrinter, sendJobs } from './printer.js'
 import { drawLabel, drawPage, escapeHtml, labelHtml, loadImage, pageSvg } from './render.js'
 import { LabelPrintError } from './errors.js'
 
@@ -14,22 +15,27 @@ import { LabelPrintError } from './errors.js'
  * @param {any[]} job.items
  * @param {import('./render.js').Content} job.content
  * @param {boolean} [job.cut] Cut after each label
+ * @param {number} [job.copies] How many of each label, after each other
+ * @param {(sent: number, count: number) => void} [job.onProgress] Called after each label that is sent
+ * @param {AbortSignal} [job.signal] Stops before the next label, with the error `stopped`
  */
-export async function printDesign({ design, items, content, cut = true }) {
-  if (isInMm(design)) return printPages(design, pagesOf(design, items, content), cut)
-  return printDrawn(design, items, cut, (ctx, item, area) => drawLabel(ctx, design, item, content, area))
+export async function printDesign({ design, items, content, copies = 1, ...options }) {
+  if (isInMm(design)) return printPages(design, repeated(pagesOf(design, items, content), copies), options)
+  return printDrawn(design, repeated(items, copies), options, (ctx, item, area) => drawLabel(ctx, design, item, content, area))
 }
+
+const repeated = (all, copies) => all.flatMap((each) => Array(copies).fill(each))
 
 /** Prints a frame with the name of each side, to see how labels come out of a printer. */
 export async function printCalibration({ widthMm, heightMm, cut = true }) {
-  return printDrawn({ widthMm, heightMm }, [null], cut, (ctx, _item, area) => drawCalibration(ctx, area))
+  return printDrawn({ widthMm, heightMm }, [null], { cut }, (ctx, _item, area) => drawCalibration(ctx, area))
 }
 
 const pagesOf = (design, items, content) => items.flatMap((item) => labelPages(design, item, content))
 
 // Labels from a design in mm keep their true size, and may be of different lengths.
-async function printPages({ widthMm, heightMm, grow }, pages, cut) {
-  const { engine, media: loaded } = await openPrinter()
+async function printPages({ widthMm, heightMm, grow }, pages, { cut = true, ...options }) {
+  const { device, engine, media: loaded } = await openPrinter()
   const across = grow === 'width' ? heightMm : widthMm
   if (grow && loaded && (loaded.type !== 'continuous' || loaded.widthMm < Math.floor(across))) {
     throw new LabelPrintError('wrong-media', `The printer has ${loaded.name}, not a continuous roll of ${across} mm`, {
@@ -39,30 +45,40 @@ async function printPages({ widthMm, heightMm, grow }, pages, cut) {
   }
   const media = loaded ?? (grow ? continuousMedia(Math.round(across), engine) : mediaForSize(widthMm, heightMm, engine))
   if (!media) throw new LabelPrintError('unknown-media', `No roll is known for ${widthMm} × ${heightMm} mm`, { widthMm, heightMm })
-  const canvases = []
-  let rotate = 0
-  for (const page of pages) {
+  const jobs = []
+  for (const [index, page] of pages.entries()) {
+    if (page === pages[index - 1]) {
+      jobs.push(jobs.at(-1)) // a copy
+      continue
+    }
     const laid = layOut(media, engine, page.widthMm, page.heightMm, grow)
+    const area = trueSize(media, engine, laid, page.widthMm, page.heightMm)
+    if (!area) {
+      throw new LabelPrintError('too-large', `A label of ${page.widthMm} × ${page.heightMm} mm doesn't fit on ${media.name}`, {
+        widthMm: page.widthMm,
+        heightMm: page.heightMm,
+        loaded: describeMedia(media),
+      })
+    }
     const { canvas, ctx } = whiteCanvas(laid.width, laid.height)
-    await drawPage(ctx, page, trueSize(media, engine, laid, page.widthMm, page.heightMm))
-    canvases.push(canvas)
-    rotate = laid.rotate
+    await drawPage(ctx, page, area)
+    jobs.push(encodeLabel(pixels(canvas), media, device, { cut, rotate: laid.rotate }))
   }
-  return sendCanvases(canvases, media, { cut, rotate })
+  return sendJobs(jobs, options)
 }
 
-async function printDrawn({ widthMm, heightMm }, items, cut, draw) {
-  const { engine, media: loaded } = await openPrinter()
+async function printDrawn({ widthMm, heightMm }, items, { cut = true, ...options }, draw) {
+  const { device, engine, media: loaded } = await openPrinter()
   const media = loaded ?? mediaForSize(widthMm, heightMm, engine)
   if (!media) throw new LabelPrintError('unknown-media', `No roll is known for ${widthMm} × ${heightMm} mm`, { widthMm, heightMm })
   const { width, height, area, rotate } = layOut(media, engine, widthMm, heightMm)
-  const canvases = []
+  const jobs = []
   for (const item of items) {
     const { canvas, ctx } = whiteCanvas(width, height)
     await draw(ctx, item, area)
-    canvases.push(canvas)
+    jobs.push(encodeLabel(pixels(canvas), media, device, { cut, rotate }))
   }
-  return sendCanvases(canvases, media, { cut, rotate })
+  return sendJobs(jobs, options)
 }
 
 /**
@@ -73,7 +89,7 @@ async function printDrawn({ widthMm, heightMm }, items, cut, draw) {
  * @param {{ widthMm: number, cut?: boolean }} options
  */
 export async function printImages(images, { widthMm, cut = true }) {
-  const { engine, media: loaded } = await openPrinter()
+  const { device, engine, media: loaded } = await openPrinter()
   if (loaded && (loaded.type !== 'continuous' || loaded.widthMm !== widthMm)) {
     throw new LabelPrintError('wrong-media', `The printer has ${loaded.name}, not a continuous roll of ${widthMm} mm`, {
       widthMm,
@@ -83,16 +99,16 @@ export async function printImages(images, { widthMm, cut = true }) {
   const media = loaded ?? continuousMedia(widthMm, engine)
   if (!media) throw new LabelPrintError('unknown-media', `No continuous roll of ${widthMm} mm is known`, { widthMm })
   const across = layOut(media, engine, widthMm, widthMm).width
-  const canvases = []
+  const jobs = []
   for (const src of images) {
     const image = await loadImage(src).catch((error) => {
       throw new LabelPrintError('bad-image', error.message)
     })
     const { canvas, ctx } = whiteCanvas(across, image.naturalHeight)
     ctx.drawImage(image, Math.round((across - image.naturalWidth) / 2), 0)
-    canvases.push(canvas)
+    jobs.push(encodeLabel(pixels(canvas), media, device, { cut, rotate: 0 }))
   }
-  return sendCanvases(canvases, media, { cut, rotate: 0 })
+  return sendJobs(jobs)
 }
 
 function whiteCanvas(width, height) {
@@ -104,6 +120,8 @@ function whiteCanvas(width, height) {
   ctx.fillRect(0, 0, width, height)
   return { canvas, ctx }
 }
+
+const pixels = (canvas) => canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height)
 
 function drawCalibration(ctx, { x, y, width, height }) {
   const side = Math.min(width, height)
@@ -138,9 +156,11 @@ const IMAGE_WAIT_MS = 3000
  * @param {import('./render.js').Content} job.content
  * @param {object} [job.sheet] A preset with `mode: 'grid'`, for many labels on a page
  * @param {string} [job.title] The title of the window
+ * @param {number} [job.copies] How many of each label, after each other
+ * @param {number} [job.skip] How many labels are gone already on the first sheet
  */
-export async function printOnPaper({ design, items, content, sheet, title = '' }) {
-  const html = pageHtml({ design, items, content, sheet, title })
+export async function printOnPaper({ design, items, content, sheet, title = '', copies = 1, skip = 0 }) {
+  const html = pageHtml({ design, items, content, sheet, title, copies, skip })
   const page = window.open('', '_blank', 'width=1200,height=900')
   if (!page) throw new LabelPrintError('popup-blocked', 'The browser blocked the window')
   page.document.write(html)
@@ -153,16 +173,18 @@ export async function printOnPaper({ design, items, content, sheet, title = '' }
   ])
   page.focus()
   page.print()
-  return { count: items.length }
+  return { count: items.length * copies }
 }
 
 /** The page that `printOnPaper` prints. */
-export function pageHtml({ design, items, content, sheet, title = '' }) {
+export function pageHtml({ design, items, content, sheet, title = '', copies = 1, skip = 0 }) {
   const grid = sheet?.mode === 'grid' ? sheet : null
+  const pictures = new Map()
   const labels = isInMm(design)
-    ? pagesOf(design, items, content).map((page) => ({ page, html: pageInHtml(page, grid) }))
-    : items.map((item) => ({ page: design, html: labelHtml(design, item, content, grid?.labelW, grid?.labelH) }))
+    ? repeated(pagesOf(design, items, content), copies).map((page) => ({ page, html: onlyOnce(pageInHtml(page, grid), pictures) }))
+    : repeated(items, copies).map((item) => ({ page: design, html: labelHtml(design, item, content, grid?.labelW, grid?.labelH) }))
   const perPage = grid ? grid.cols * grid.rows : 1
+  if (grid && labels.length) labels.unshift(...Array.from({ length: skip % perPage }, () => ({ page: design, html: '<div></div>' })))
   // Labels that grow have different sizes, so each size has a page of its own.
   const sizes = []
   const sections = []
@@ -174,6 +196,7 @@ export function pageHtml({ design, items, content, sheet, title = '' }) {
     const at = sizes.indexOf(size)
     sections.push(`<section${at ? ` class="s${at}"` : ''}>${inside.join('')}</section>`)
   }
+  const shared = pictures.size ? `<svg class="shared" width="0" height="0"><defs>${[...pictures].map(([image, id]) => image.replace('<image', `<image id="${id}"`)).join('')}</defs></svg>` : ''
   if (!sizes.length) sizes.push(`${design.widthMm}mm ${design.heightMm}mm`)
   const sizeCss = sizes.map((size, at) => {
     const [width, height] = size.split(' ')
@@ -192,17 +215,25 @@ ${gridCss}
 .label{position:relative;overflow:hidden}
 .label>*{position:absolute;overflow:hidden}
 .label svg{display:block}
+.shared{position:absolute}
 .qr,.whole{display:flex;align-items:center;justify-content:center}
 @media screen{section{outline:1px dashed #cbd5e1;margin:6mm auto}}
-</style></head><body>${sections.join('')}</body></html>`
+</style></head><body>${shared}${sections.join('')}</body></html>`
 }
+
+// A picture that is in the design would make the page of many labels very large, so it is there once.
+const onlyOnce = (html, pictures) =>
+  html.replace(/<image href="data:[^>]*>/g, (image) => {
+    if (!pictures.has(image)) pictures.set(image, `picture-${pictures.size}`)
+    return `<use href="#${pictures.get(image)}"/>`
+  })
 
 // On a sheet a label keeps its size, unless it is too large for its place.
 function pageInHtml(page, grid) {
   const scale = grid ? Math.min(1, grid.labelW / page.widthMm, grid.labelH / page.heightMm) : 1
   const image = pageSvg(page, { width: `${page.widthMm * scale}mm`, height: `${page.heightMm * scale}mm` })
   // `document.images` has no images from an SVG, and printing waits for those.
-  const logos = page.parts.filter((part) => part.src).map((part) => `<img src="${escapeHtml(part.src)}" alt="" style="display:none">`)
+  const logos = page.parts.filter((part) => part.src && !part.src.startsWith('data:')).map((part) => `<img src="${escapeHtml(part.src)}" alt="" style="display:none">`)
   const [width, height] = grid ? [grid.labelW, grid.labelH] : [page.widthMm, page.heightMm]
   return `<div class="whole" style="width:${width}mm;height:${height}mm">${image}${logos.join('')}</div>`
 }

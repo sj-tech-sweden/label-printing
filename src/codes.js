@@ -23,7 +23,13 @@ function barcode(value) {
 
 /** Every dark square of a QR code: `{ size, squares: [[x, y]] }`. */
 function qrcode(value) {
-  const { size, data } = QRCode.create(value, { errorCorrectionLevel: 'M' }).modules
+  let modules
+  try {
+    modules = QRCode.create(value, { errorCorrectionLevel: 'M' }).modules
+  } catch {
+    throw new LabelPrintError('bad-qrcode', `${value.length} characters are too many for a QR code`, { value })
+  }
+  const { size, data } = modules
   const squares = []
   data.forEach((dark, index) => dark && squares.push([index % size, Math.floor(index / size)]))
   return { size, squares }

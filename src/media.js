@@ -50,15 +50,14 @@ export function layOut(media, engine, widthMm, heightMm, grow) {
 
 /**
  * Where a label that keeps its true size goes on the image of `layOut`: in the middle, so that what the printer
- * can't reach is lost at the edges. Only a label that is larger than the one in the printer is made smaller.
+ * can't reach is lost at the edges. Null when it is larger than the label in the printer.
  */
 export function trueSize(media, engine, laid, widthMm, heightMm) {
   const dots = engine.dpi / 25.4
   const length = media.type === 'die-cut' ? media.heightMm : laid.rotate ? widthMm : heightMm
   const [across, down] = laid.rotate ? [length, media.widthMm] : [media.widthMm, length]
-  const smaller = Math.min(1, across / widthMm, down / heightMm)
   // Rolls are named in whole mm
-  const scale = dots * (smaller > 0.97 ? 1 : smaller)
-  const [width, height] = [widthMm * scale, heightMm * scale]
+  if (Math.min(across / widthMm, down / heightMm) < 0.95) return null
+  const [width, height] = [widthMm * dots, heightMm * dots]
   return { x: (laid.width - width) / 2, y: (laid.height - height) / 2, width, height }
 }

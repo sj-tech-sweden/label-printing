@@ -17,7 +17,7 @@ function areaOf(size) {
 /**
  * A design that is made for one label, on a label of another size: `{ widthMm, heightMm, grow }`. It is made larger or
  * smaller, and stretched a little if needed. When the shape is too different its parts are placed anew: under each other, or
- * with the QR code beside the rest. A design with a repeated part, with something turned or with a vertical line is only
+ * with the QR code beside the rest. A design with a repeated part, with a box, with something turned or with a vertical line is only
  * stretched, and the spacing of a repeated part stays the same from one roll to another.
  * @param {import('./design.js').MmDesign} design
  * @param {{ widthMm: number, heightMm: number, grow?: ''|'width'|'height' }} size
@@ -80,7 +80,7 @@ const tidy = (element) => {
 /** The elements placed anew, or null for a design where that would lose something. */
 function placed(elements, area) {
   const vertical = (element) => element.kind === 'line' && element.h > element.w
-  if (elements.some((element) => element.kind === 'repeat' || element.rotate || vertical(element))) return null
+  if (elements.some((element) => ['repeat', 'box'].includes(element.kind) || element.rotate || vertical(element))) return null
   const inOrder = [...elements].sort((a, b) => (Math.abs(a.y - b.y) > 1 ? a.y - b.y : a.x - b.x))
   const code = inOrder.find((element) => element.kind === 'qrcode')
   // In the order that they had, which says what is on top
@@ -99,7 +99,7 @@ function placed(elements, area) {
 function stacked(elements, area, middle) {
   const natural = ({ kind, h, size, lines }) => (kind === 'text' ? size * 1.25 * lines : h)
   const most = ({ kind, h, lines }) =>
-    ({ text: area.w * 0.2 * lines, qrcode: area.w, barcode: area.w * 0.5, logo: area.w * 0.5, line: h })[kind]
+    ({ text: area.w * 0.2 * lines, qrcode: area.w, barcode: area.w * 0.5, logo: area.w * 0.5, picture: area.w * 0.6, line: h })[kind]
   const gap = Math.min(GAP_MM, area.h * 0.03)
   const room = area.h - gap * (elements.length - 1)
   const heights = (scale) => elements.map((element) => (element.kind === 'line' ? element.h : Math.min(natural(element) * scale, most(element))))
