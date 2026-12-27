@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.0](https://github.com/sj-tech-sweden/label-printing/compare/v0.2.0...v0.3.0) (2026-12-27)
+
+
+### Features
+
+* add boxes, white letters on black and pictures ([61be1f3](https://github.com/sj-tech-sweden/label-printing/commit/61be1f303c96eee40a3a9cc5cbdce2d84f6d8114))
+* check many items, print copies, and add frames, pictures and white on black ([beffa47](https://github.com/sj-tech-sweden/label-printing/commit/beffa472f1dd3abc68b55e764a07694b6145d569))
+* check many items, print copies, and refuse a label that is too large ([3c0df79](https://github.com/sj-tech-sweden/label-printing/commit/3c0df79b8085d16d2b785892b7e5ab7a536960e0))
+
 ## [0.2.0](https://github.com/sj-tech-sweden/label-printing/compare/v0.1.0...v0.2.0) (2026-12-26)
 
 
